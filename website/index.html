@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Camping De Groene Weide · Slaap onder de sterren</title>
+  <meta name="description" content="Camping De Groene Weide: tentplaatsen, caravan- en camperplaatsen, safaritenten en chalets. Bekijk wat er vrij is en reserveer direct online.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..600&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main>
+
+  <section class="hero">
+    <div class="container hero-grid">
+      <div>
+        <div class="hero-meta mono">
+          <span>Familiecamping</span><span>12 hectare natuur</span><span>Seizoen 2027</span>
+        </div>
+        <h1>Slaap<br><em>onder de</em><br>sterren.</h1>
+        <p class="hero-tekst">Gras onder je voeten, een vuurtje bij de tent en ’s nachts niets dan krekels. Welkom op De Groene Weide.</p>
+
+        <form class="snelzoek" action="beschikbaarheid.html">
+          <label><span>Aankomst</span><input type="date" name="aankomst" id="hz-aankomst" required></label>
+          <label><span>Vertrek</span><input type="date" name="vertrek" id="hz-vertrek" required></label>
+          <label><span>Personen</span>
+            <select name="personen"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
+          </label>
+          <button class="btn btn-lime" type="submit">Wat is er vrij? <span class="pijl">→</span></button>
+        </form>
+      </div>
+
+      <div class="hero-foto">
+        <div class="boog"><img id="hero-img" alt="Tenten in de ochtendmist op het veld van De Groene Weide"></div>
+        <div id="hero-stempel"></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="band" aria-hidden="true"><div class="band-inhoud" id="band"></div></div>
+
+  <section id="over">
+    <div class="container">
+      <div class="sectie-kop reveal">
+        <span class="mono">01 — De camping</span>
+        <div></div>
+      </div>
+      <p class="statement reveal" id="statement"></p>
+      <div class="intro-cijfers reveal">
+        <div><strong>35</strong><span>ruime plekken</span></div>
+        <div><strong>12<small style="font-size:.5em">ha</small></strong><span>gras, bos en water</span></div>
+        <div><strong>4,8</strong><span>gemiddeld cijfer van gasten</span></div>
+        <div><strong>0</strong><span>stadslicht ’s nachts</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="verblijven" id="verblijven">
+    <div class="container">
+      <div class="sectie-kop reveal">
+        <span class="mono">02 — Te huur</span>
+        <div>
+          <h2>Kies je <em>plek</em><br>in het gras.</h2>
+          <p>Neem je eigen tent, caravan of camper mee of kies een verblijf dat al voor je klaarstaat.</p>
+        </div>
+      </div>
+      <div class="verblijf-grid" id="verblijf-kaarten"></div>
+      <p class="voetnoot mono">Prijzen per nacht · + € 4,50 p.p.p.n. · + € 1,25 toeristenbelasting p.p.p.n.</p>
+    </div>
+  </section>
+
+  <section id="te-doen">
+    <div class="container">
+      <div class="sectie-kop reveal">
+        <span class="mono">03 — Te doen</span>
+        <div>
+          <h2>Een veldgids<br>voor <em>lange dagen</em>.</h2>
+          <p>Van een duik in het zwembad tot een avond bij het kampvuur. Op en rond de camping verveel je je niet.</p>
+        </div>
+      </div>
+      <div class="veldgids reveal" id="veldgids"></div>
+    </div>
+  </section>
+
+  <section class="slot">
+    <div class="container">
+      <p class="mono" style="color:var(--lime)">04 — Tot snel</p>
+      <h2 class="reveal">Jouw plek<br>in het gras<br><em>wacht.</em></h2>
+      <div id="slot-stempel"></div>
+    </div>
+  </section>
+</main>
+
+<script src="js/app.js"></script>
+<script>
+
+  document.getElementById("hero-img").src = fotoUrl(FOTO.hero, 900);
+  document.getElementById("hero-stempel").innerHTML = stempelHtml();
+  document.getElementById("slot-stempel").innerHTML = stempelHtml();
+
+  const hzA = document.getElementById("hz-aankomst"), hzV = document.getElementById("hz-vertrek");
+  hzA.value = vandaagISO(1); hzA.min = vandaagISO();
+  hzV.value = vandaagISO(4); hzV.min = vandaagISO(2);
+  hzA.addEventListener("change", () => {
+    hzV.min = plusDagen(hzA.value, 1);
+    if (hzV.value <= hzA.value) hzV.value = plusDagen(hzA.value, 1);
+  });
+
+  const woorden = ["zwemmen", "fietsen", "kampvuur", "vissen", "sterren kijken", "broodjes om 8:00", "niksen"];
+  const band = woorden.map(w => `<span>${w}</span><span>✺</span>`).join("");
+  document.getElementById("band").innerHTML = band + band;
+
+  const pil = id => `<span class="pil" style="background-image:url('${fotoUrl(id, 240)}')"></span>`;
+  document.getElementById("statement").innerHTML =
+    `Twaalf hectare ${pil(VERBLIJVEN[0].foto)} gras, bos en water. Geen drukte, wel <em>ruimte</em> ${pil(FOTO.vuur)}. Hier ben je ’s avonds bij het vuur en ’s nachts onder een hemel ${pil(FOTO.nacht)} vol sterren.`;
+
+  document.getElementById("verblijf-kaarten").innerHTML = VERBLIJVEN.map((v, i) => `
+    <a class="verblijf reveal" href="reserveren.html?verblijf=${v.id}" style="transition-delay:${i * 80}ms">
+      <div class="boog">
+        <img src="${fotoUrl(v.foto, 500)}" alt="${v.naam}" loading="lazy">
+        <span class="nr mono">N° 0${i + 1}</span>
+        <span class="prijslabel">${euro(v.prijs)} / nacht</span>
+      </div>
+      <h3>${v.naam}</h3>
+      <p>${v.omschrijving} Tot ${v.maxPersonen} personen.</p>
+      <span class="link">Reserveer <span class="pijl">→</span></span>
+    </a>`).join("");
+
+  const icoon = d => `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const doen = [
+    ["Verwarmd zwembad", "Open van mei t/m september.", '<path d="M4 30c4 0 4-3 8-3s4 3 8 3 4-3 8-3 4 3 8 3 4-3 8-3"/><path d="M4 39c4 0 4-3 8-3s4 3 8 3 4-3 8-3 4 3 8 3 4-3 8-3"/><path d="M16 26V9a4 4 0 0 1 8 0M30 26V9a4 4 0 0 1 8 0M16 15h14M16 21h14"/>'],
+    ["Fietsverhuur", "Routes door bos en polder.", '<circle cx="11" cy="32" r="8"/><circle cx="37" cy="32" r="8"/><path d="m11 32 8-14h12l6 14M19 18l7 14h-15M27 12h6"/>'],
+    ["Speelweide", "Trampolines, zandbak en een boomhut.", '<path d="M6 42 16 8h16l10 34M16 8h16"/><path d="M20 8v18M28 8v18"/><path d="M18 26h12v4H18z"/>'],
+    ["Visvijver", "Vissen zonder vergunning.", '<path d="M6 24c6-8 16-10 26-4l8-6v20l-8-6C22 34 12 32 6 24Z"/><circle cx="14" cy="22" r="1.5" fill="currentColor"/>'],
+    ["Kampvuuravond", "Elke vrijdag, met marshmallows.", '<path d="M24 6c6 8 10 12 10 19a10 10 0 0 1-20 0c0-4 2-7 4-9 0 4 2 6 4 6-1-6 0-11 2-16Z"/><path d="M8 42 40 34M8 34l32 8"/>'],
+    ["Broodjesservice", "Vers brood om acht uur ’s ochtends.", '<path d="M8 30c0-10 7-18 16-18s16 8 16 18v6H8Z"/><path d="M18 16l3 8M30 16l-3 8M24 13v10"/>'],
+    ["Sterren kijken", "Geen lantaarnpalen, wel de Melkweg.", '<path d="m24 6 3.5 9.5L37 19l-9.5 3.5L24 32l-3.5-9.5L11 19l9.5-3.5Z"/><path d="M38 32v8M34 36h8M10 34v6M7 37h6"/>'],
+    ["Hond mag mee", "Op de aangewezen velden.", '<circle cx="14" cy="18" r="4"/><circle cx="34" cy="18" r="4"/><circle cx="8" cy="28" r="3.5"/><circle cx="40" cy="28" r="3.5"/><path d="M24 26c5 0 10 6 10 11 0 4-4 5-10 3-6 2-10 1-10-3 0-5 5-11 10-11Z"/>']
+  ];
+  document.getElementById("veldgids").innerHTML = doen.map(([titel, tekst, pad], i) => `
+    <div>
+      <span class="mono">${String(i + 1).padStart(2, "0")} / 08</span>
+      ${icoon(pad)}
+      <h3>${titel}</h3>
+      <p>${tekst}</p>
+    </div>`).join("");
+</script>
+</body>
+</html>

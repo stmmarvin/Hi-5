@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Beheer · Camping De Groene Weide</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..600&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main>
+  <div class="login-scherm" id="login-scherm" hidden>
+    <div class="login-foto">
+      <img id="login-img" alt="">
+      <h1>Goedenavond,<br><em>Bert.</em></h1>
+    </div>
+    <form class="paneel" id="login-form" novalidate>
+      <span class="mono" style="color:var(--grijs)">Beheer · alleen voor medewerkers</span>
+      <h2 style="font-size:2.6rem;margin:.6rem 0 1.6rem">Inloggen</h2>
+      <div id="login-fout"></div>
+      <div class="veld">
+        <label for="gebruiker">Gebruikersnaam</label>
+        <input type="text" id="gebruiker" autocomplete="username" required>
+      </div>
+      <div class="veld">
+        <label for="wachtwoord">Wachtwoord</label>
+        <input type="password" id="wachtwoord" autocomplete="current-password" required>
+      </div>
+      <button type="submit" class="btn btn-lime" style="width:100%;justify-content:center;box-shadow:inset 0 0 0 1.5px var(--lijn)">Inloggen <span class="pijl">→</span></button>
+      <p class="hint" style="margin-top:1rem">Demo: gebruiker <code>bert</code>, wachtwoord <code>groeneweide</code></p>
+    </form>
+  </div>
+
+  <div id="dashboard" hidden>
+    <div class="pagina-kop">
+      <div class="container">
+        <div>
+          <span class="mono" id="datum-vandaag"></span>
+          <h1>Het <em>logboek.</em></h1>
+          <p>Wie komt er, wie is er en wie gaat er weg.</p>
+        </div>
+        <button class="btn btn-rand btn-klein" id="uitloggen">Uitloggen</button>
+      </div>
+    </div>
+
+    <div class="container pagina">
+      <div class="stats" id="stats"></div>
+
+      <div class="paneel">
+        <div class="toolbar">
+          <div class="tabs" role="tablist">
+            <button class="tab actief" data-tab="reserveringen" role="tab">Reserveringen</button>
+            <button class="tab" data-tab="kentekens" role="tab">Kentekens</button>
+          </div>
+          <input type="search" class="zoekbalk" id="zoek" placeholder="Zoek op naam, e-mail, kenteken of boekingsnummer">
+          <select id="filter" class="filter">
+            <option value="alle">Alle reserveringen</option>
+            <option value="vandaag">Aanwezig vandaag</option>
+            <option value="aankomst">Aankomst vandaag</option>
+            <option value="toekomst">Toekomstig</option>
+            <option value="verleden">Verleden</option>
+          </select>
+        </div>
+        <div class="tabel-wrap" id="tabel"></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script src="js/app.js"></script>
+<script>
+
+  const GEBRUIKER = "bert";
+  const WACHTWOORD = "groeneweide";
+  const SESSIE_KEY = "groeneweide_ingelogd";
+
+  const el = id => document.getElementById(id);
+  let actieveTab = "reserveringen";
+  let sortering = { kolom: "aankomst", oplopend: true };
+  el("login-img").src = fotoUrl(FOTO.zonsondergang, 1200);
+  el("datum-vandaag").textContent = new Date().toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+  function toonScherm() {
+    const ingelogd = sessionStorage.getItem(SESSIE_KEY) === "ja";
+    el("login-scherm").hidden = ingelogd;
+    el("dashboard").hidden = !ingelogd;
+    if (ingelogd) render();
+    else el("gebruiker").focus();
+  }
+
+  el("login-form").addEventListener("submit", e => {
+    e.preventDefault();
+    if (el("gebruiker").value.trim().toLowerCase() === GEBRUIKER && el("wachtwoord").value === WACHTWOORD) {
+      sessionStorage.setItem(SESSIE_KEY, "ja");
+      el("login-fout").innerHTML = "";
+      toonScherm();
+    } else {
+      el("login-fout").innerHTML = `<div class="melding melding-fout">Onjuiste gebruikersnaam of wachtwoord.</div>`;
+      el("wachtwoord").value = "";
+      el("wachtwoord").focus();
+    }
+  });
+
+  el("uitloggen").addEventListener("click", () => {
+    sessionStorage.removeItem(SESSIE_KEY);
+    toonScherm();
+  });
+
+  document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach(x => x.classList.toggle("actief", x === t));
+    actieveTab = t.dataset.tab;
+    render();
+  }));
+
+  el("zoek").addEventListener("input", render);
+  el("filter").addEventListener("change", render);
+
+  function status(r) {
+    const vandaag = vandaagISO();
+    if (r.vertrek <= vandaag) return ["Vertrokken", "badge-bezet"];
+    if (r.aankomst <= vandaag) return ["Aanwezig", "badge-vrij"];
+    return ["Verwacht", "badge-bijna"];
+  }
+
+  function gefilterd() {
+    const vandaag = vandaagISO();
+    const q = el("zoek").value.trim().toLowerCase();
+    const qKenteken = normaliseerKenteken(q);
+    const filter = el("filter").value;
+
+    return haalReserveringen().filter(r => {
+      if (filter === "vandaag" && !(r.aankomst <= vandaag && r.vertrek > vandaag)) return false;
+      if (filter === "aankomst" && r.aankomst !== vandaag) return false;
+      if (filter === "toekomst" && r.aankomst <= vandaag) return false;
+      if (filter === "verleden" && r.vertrek > vandaag) return false;
+      if (!q) return true;
+      const v = verblijfById(r.verblijf);
+      return [r.naam, r.email, r.telefoon, r.nummer, v?.naam].some(x => String(x).toLowerCase().includes(q))
+        || (qKenteken && normaliseerKenteken(r.kenteken).includes(qKenteken));
+    });
+  }
+
+  function sorteer(lijst) {
+    const { kolom, oplopend } = sortering;
+    return [...lijst].sort((a, b) => {
+      let x = a[kolom], y = b[kolom];
+      if (typeof x === "string") { x = x.toLowerCase(); y = String(y).toLowerCase(); }
+      return (x > y ? 1 : x < y ? -1 : 0) * (oplopend ? 1 : -1);
+    });
+  }
+
+  function kop(kolom, tekst) {
+    const pijl = sortering.kolom === kolom ? (sortering.oplopend ? " ▲" : " ▼") : "";
+    return `<th data-kolom="${kolom}">${tekst}${pijl}</th>`;
+  }
+
+  function renderStats() {
+    const alle = haalReserveringen();
+    const vandaag = vandaagISO();
+    const aanwezig = alle.filter(r => r.aankomst <= vandaag && r.vertrek > vandaag);
+    const aankomst = alle.filter(r => r.aankomst === vandaag).length;
+    const vertrek = alle.filter(r => r.vertrek === vandaag).length;
+    const gasten = aanwezig.reduce((s, r) => s + Number(r.personen), 0);
+    el("stats").innerHTML = `
+      <div class="stat"><div class="getal">${gasten}</div><span class="mono">Gasten op de camping</span></div>
+      <div class="stat"><div class="getal">${aanwezig.length}</div><span class="mono">Bezette plekken vandaag</span></div>
+      <div class="stat"><div class="getal">${aankomst}<span style="color:var(--grijs)"> / ${vertrek}</span></div><span class="mono">Aankomst / vertrek vandaag</span></div>
+      <div class="stat"><div class="getal">${alle.length}</div><span class="mono">Reserveringen totaal</span></div>`;
+  }
+
+  function renderReserveringen(lijst) {
+    if (!lijst.length) return `<p class="leeg">Geen reserveringen gevonden.</p>`;
+    return `
+      <table class="data-tabel">
+        <thead><tr>
+          ${kop("nummer", "Boekingsnr.")}${kop("naam", "Naam")}${kop("verblijf", "Verblijf")}
+          ${kop("aankomst", "Aankomst")}${kop("vertrek", "Vertrek")}${kop("personen", "Pers.")}
+          ${kop("kenteken", "Kenteken")}<th>Contact</th>${kop("totaal", "Totaal")}<th>Status</th>
+        </tr></thead>
+        <tbody>
+          ${lijst.map(r => {
+            const v = verblijfById(r.verblijf);
+            const [st, cls] = status(r);
+            return `<tr>
+              <td><code>${escapeHtml(r.nummer)}</code></td>
+              <td><strong>${escapeHtml(r.naam)}</strong>${r.opmerking ? ` <span title="${escapeHtml(r.opmerking)}" style="color:var(--mos)">✎</span>` : ""}</td>
+              <td>${v ? v.naam : escapeHtml(r.verblijf)}</td>
+              <td>${datumNL(r.aankomst)}</td>
+              <td>${datumNL(r.vertrek)}</td>
+              <td>${r.personen}</td>
+              <td><span class="kentekenplaat"><span>${escapeHtml(r.kenteken)}</span></span></td>
+              <td><a href="mailto:${escapeHtml(r.email)}">${escapeHtml(r.email)}</a><br><span class="hint">${escapeHtml(r.telefoon)}</span></td>
+              <td>${euro(r.totaal)}</td>
+              <td><span class="badge ${cls}">${st}</span></td>
+            </tr>`;
+          }).join("")}
+        </tbody>
+      </table>`;
+  }
+
+  function renderKentekens(lijst) {
+    if (!lijst.length) return `<p class="leeg">Geen kentekens gevonden.</p>`;
+    return `
+      <table class="data-tabel">
+        <thead><tr>
+          ${kop("kenteken", "Kenteken")}${kop("naam", "Naam gast")}${kop("verblijf", "Verblijf")}
+          ${kop("aankomst", "Toegang vanaf")}${kop("vertrek", "Toegang t/m")}<th>Slagboom</th>
+        </tr></thead>
+        <tbody>
+          ${lijst.map(r => {
+            const v = verblijfById(r.verblijf);
+            const [st] = status(r);
+            const toegang = st === "Aanwezig"
+              ? `<span class="badge badge-vrij">Open</span>`
+              : st === "Verwacht"
+                ? `<span class="badge badge-bijna">Nog niet actief</span>`
+                : `<span class="badge badge-bezet">Verlopen</span>`;
+            return `<tr>
+              <td><span class="kentekenplaat"><span>${escapeHtml(r.kenteken)}</span></span></td>
+              <td>${escapeHtml(r.naam)}</td>
+              <td>${v ? v.naam : ""}</td>
+              <td>${datumNL(r.aankomst)}</td>
+              <td>${datumNL(r.vertrek)}</td>
+              <td>${toegang}</td>
+            </tr>`;
+          }).join("")}
+        </tbody>
+      </table>`;
+  }
+
+  function render() {
+    renderStats();
+    const lijst = sorteer(gefilterd());
+    el("tabel").innerHTML = actieveTab === "kentekens" ? renderKentekens(lijst) : renderReserveringen(lijst);
+    el("tabel").querySelectorAll("th[data-kolom]").forEach(th => th.addEventListener("click", () => {
+      const k = th.dataset.kolom;
+      sortering = { kolom: k, oplopend: sortering.kolom === k ? !sortering.oplopend : true };
+      render();
+    }));
+  }
+
+  window.addEventListener("storage", e => { if (e.key === OPSLAG_KEY && !el("dashboard").hidden) render(); });
+
+  toonScherm();
+</script>
+</body>
+</html>
