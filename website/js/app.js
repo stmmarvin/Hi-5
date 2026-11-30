@@ -1,0 +1,269 @@
+
+const VERBLIJVEN = [
+  { id: "tent",    naam: "Tentplaats",    foto: "1571863533956-01c88e79957e", aantal: 12, prijs: 22, maxPersonen: 4,
+    omschrijving: "Ruime plek op het gras, 100 m², stroom optioneel." },
+  { id: "caravan", naam: "Caravanplaats", foto: "1523987355523-c7b5b0dd90a7", aantal: 10, prijs: 28, maxPersonen: 5,
+    omschrijving: "Comfortplaats met stroom, water en afvoer." },
+  { id: "camper",  naam: "Camperplaats",  foto: "1515876305430-f06edab8282a", aantal: 6,  prijs: 30, maxPersonen: 4,
+    omschrijving: "Verharde plek aan de rand van het bos, met servicepunt." },
+  { id: "safari",  naam: "Safaritent",    foto: "1525811902-f2342640856e",   aantal: 4,  prijs: 79, maxPersonen: 5,
+    omschrijving: "Ingerichte canvas tent met bedden, keuken en eigen vuurplaats." },
+  { id: "chalet",  naam: "Chalet",        foto: "1449158743715-0a90ebb6d2d8", aantal: 3,  prijs: 99, maxPersonen: 6,
+    omschrijving: "Houten chalet tussen de dennen, met badkamer en terras." }
+];
+
+const fotoUrl = (id, w = 800) =>
+  `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=${w}&q=72`;
+
+const FOTO = {
+  hero: "1533873984035-25970ab07461",
+  nacht: "1537905569824-f89f14cceb68",
+  uitzicht: "1532339142463-fd0a8979791a",
+  meer: "1520824071669-892f70d8a23d",
+  zonsondergang: "1542718610-a1d656d1884c",
+  vuur: "1478131143081-80f7f84ca84d"
+};
+
+const LOGO_SVG = `<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#d4ff3f"/><path d="M7 23 16 8l9 15Z" fill="#0f2419"/><path d="M16 23v-7" stroke="#d4ff3f" stroke-width="2"/><circle cx="23" cy="10" r="1.6" fill="#0f2419"/></svg>`;
+
+function stempelHtml(href = "reserveren.html", tekst = "Reserveer nu · Reserveer nu · ") {
+  const uid = "c" + Math.random().toString(36).slice(2, 8);
+  return `<a class="stempel" href="${href}" aria-label="Reserveer nu">
+    <svg class="ring" viewBox="0 0 150 150" aria-hidden="true">
+      <defs><path id="${uid}" d="M75,75 m-58,0 a58,58 0 1,1 116,0 a58,58 0 1,1 -116,0"/></defs>
+      <text><textPath href="#${uid}" textLength="362" lengthAdjust="spacing">${tekst}</textPath></text>
+    </svg>
+    <span class="midden">→</span>
+  </a>`;
+}
+
+const PRIJS_PER_PERSOON = 4.5;   
+const TOERISTENBELASTING = 1.25; 
+const OPSLAG_KEY = "groeneweide_reserveringen";
+
+const euro = n => new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(n);
+
+function datumNL(iso) {
+  if (!iso) return "";
+  const d = new Date(iso + "T00:00:00");
+  return d.toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+}
+
+function isoLokaal(d) {
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function vandaagISO(offsetDagen = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDagen);
+  return isoLokaal(d);
+}
+
+function plusDagen(iso, dagen) {
+  const d = new Date(iso + "T00:00:00");
+  d.setDate(d.getDate() + dagen);
+  return isoLokaal(d);
+}
+
+function aantalNachten(aankomst, vertrek) {
+  const a = new Date(aankomst + "T00:00:00");
+  const v = new Date(vertrek + "T00:00:00");
+  return Math.round((v - a) / 86400000);
+}
+
+function verblijfById(id) {
+  return VERBLIJVEN.find(v => v.id === id);
+}
+
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function berekenPrijs(verblijfId, aankomst, vertrek, personen) {
+  const v = verblijfById(verblijfId);
+  const nachten = aantalNachten(aankomst, vertrek);
+  if (!v || !(nachten > 0) || !(personen > 0)) return null;
+  const verblijf = v.prijs * nachten;
+  const personenKosten = PRIJS_PER_PERSOON * personen * nachten;
+  const belasting = TOERISTENBELASTING * personen * nachten;
+  return { nachten, verblijf, personenKosten, belasting, totaal: verblijf + personenKosten + belasting };
+}
+
+function haalReserveringen() {
+  try {
+    return JSON.parse(localStorage.getItem(OPSLAG_KEY)) || [];
+  } catch {
+    return [];
+  }
+}
+
+function bewaarReserveringen(lijst) {
+  localStorage.setItem(OPSLAG_KEY, JSON.stringify(lijst));
+}
+
+function maakBoekingsnummer() {
+  const jaar = new Date().getFullYear();
+  const rnd = Math.floor(10000 + Math.random() * 90000);
+  return `GW-${jaar}-${rnd}`;
+}
+
+function voegReserveringToe(r) {
+  const lijst = haalReserveringen();
+  r.nummer = maakBoekingsnummer();
+  r.aangemaakt = new Date().toISOString();
+  lijst.push(r);
+  bewaarReserveringen(lijst);
+  return r;
+}
+
+function aantalBezet(verblijfId, aankomst, vertrek) {
+  return haalReserveringen().filter(r =>
+    r.verblijf === verblijfId && r.aankomst < vertrek && r.vertrek > aankomst
+  ).length;
+}
+
+function beschikbaarheid(aankomst, vertrek) {
+  return VERBLIJVEN.map(v => {
+    const bezet = aantalBezet(v.id, aankomst, vertrek);
+    return { ...v, bezet, vrij: Math.max(0, v.aantal - bezet) };
+  });
+}
+
+function normaliseerKenteken(k) {
+  return String(k || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function formatteerKenteken(k) {
+  const s = normaliseerKenteken(k);
+  const delen = s.match(/[A-Z]+|[0-9]+/g) || [];
+  if (delen.length >= 3 || s.length !== 6) return delen.join("-");
+  return s.match(/.{2}/g).join("-");
+}
+
+function isGeldigKenteken(k) {
+  const s = normaliseerKenteken(k);
+  if (s.length !== 6) return false;
+  const patronen = [
+    /^[A-Z]{2}[0-9]{2}[0-9]{2}$/, /^[0-9]{2}[0-9]{2}[A-Z]{2}$/, /^[0-9]{2}[A-Z]{2}[0-9]{2}$/,
+    /^[A-Z]{2}[0-9]{2}[A-Z]{2}$/, /^[A-Z]{2}[A-Z]{2}[0-9]{2}$/, /^[0-9]{2}[A-Z]{2}[A-Z]{2}$/,
+    /^[0-9]{2}[A-Z]{3}[0-9]$/,    /^[0-9][A-Z]{3}[0-9]{2}$/,    /^[A-Z]{2}[0-9]{3}[A-Z]$/,
+    /^[A-Z][0-9]{3}[A-Z]{2}$/,    /^[A-Z]{3}[0-9]{2}[A-Z]$/,    /^[0-9][A-Z]{2}[0-9]{3}$/,
+    /^[A-Z][0-9]{2}[A-Z]{3}$/,    /^[0-9]{3}[A-Z]{2}[0-9]$/
+  ];
+  return patronen.some(p => p.test(s));
+}
+
+function vulDemoData() {
+  if (localStorage.getItem(OPSLAG_KEY)) return;
+  const namen = [
+    ["Jan de Vries", "jan.devries@example.nl", "0612345678", "12-ABC-3", "caravan", 3, 2, 7],
+    ["Fatima El Amrani", "fatima@example.nl", "0687654321", "XK-123-B", "chalet", 5, 5, 4],
+    ["Pieter Bakker", "p.bakker@example.nl", "0645678912", "GH-44-KL", "tent", 2, 0, 3],
+    ["Sanne Jansen", "sanne.j@example.nl", "0623456789", "7-TXZ-45", "camper", 2, 10, 5],
+    ["Mehmet Yilmaz", "m.yilmaz@example.nl", "0634567891", "45-RT-88", "safari", 4, 1, 6],
+    ["Lisa Visser", "lisa.visser@example.nl", "0656789123", "S-123-PP", "tent", 3, 14, 2],
+    ["Kees Mulder", "kees@example.nl", "0678912345", "VB-27-NZ", "caravan", 2, -2, 5]
+  ];
+  const lijst = namen.map(([naam, email, telefoon, kenteken, verblijf, personen, start, duur], i) => {
+    const aankomst = vandaagISO(start);
+    const vertrek = vandaagISO(start + duur);
+    const p = berekenPrijs(verblijf, aankomst, vertrek, personen);
+    return {
+      nummer: `GW-${new Date().getFullYear()}-${10001 + i}`,
+      naam, email, telefoon, kenteken, verblijf, personen, aankomst, vertrek,
+      opmerking: "", totaal: p.totaal, aangemaakt: new Date().toISOString()
+    };
+  });
+  bewaarReserveringen(lijst);
+}
+
+function renderLayout() {
+  const pagina = location.pathname.split("/").pop() || "index.html";
+  const links = [
+    ["index.html#verblijven", "Verblijven"],
+    ["index.html#te-doen", "Te doen"],
+    ["beschikbaarheid.html", "Beschikbaarheid"],
+    ["#contact", "Contact"],
+    ["admin.html", "Beheer"]
+  ];
+
+  const nav = document.createElement("header");
+  nav.className = "nav";
+  nav.innerHTML = `
+    <a class="logo" href="index.html">${LOGO_SVG} Groene Weide</a>
+    <button class="nav-toggle" aria-label="Menu" aria-expanded="false">☰</button>
+    <ul class="nav-links">
+      ${links.map(([href, tekst]) =>
+        `<li><a href="${href}" class="${href === pagina ? "actief" : ""}">${tekst}</a></li>`).join("")}
+      <li><a href="reserveren.html" class="nav-cta">Reserveer nu →</a></li>
+    </ul>`;
+  document.body.prepend(nav);
+
+  const toggle = nav.querySelector(".nav-toggle");
+  const menu = nav.querySelector(".nav-links");
+  toggle.addEventListener("click", () => {
+    const open = menu.classList.toggle("open");
+    toggle.setAttribute("aria-expanded", open);
+    toggle.textContent = open ? "✕" : "☰";
+  });
+  addEventListener("scroll", () => nav.classList.toggle("gescrold", scrollY > 40), { passive: true });
+
+  if (document.body.dataset.footer === "nee") return;
+
+  const footer = document.createElement("footer");
+  footer.className = "site-footer";
+  footer.id = "contact";
+  footer.innerHTML = `
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h4>Sinds 1987</h4>
+          <p class="citaat">“Hier ruik je ’s ochtends nog het gras.”</p>
+        </div>
+        <div>
+          <h4>Vind ons</h4>
+          <ul>
+            <li>Weideweg 12</li>
+            <li>1234 AB Groendorp</li>
+            <li class="mono" style="color:rgba(244,238,226,.5)">N 52°05′ · E 5°07′</li>
+          </ul>
+        </div>
+        <div>
+          <h4>Contact</h4>
+          <ul>
+            <li><a href="tel:0123456789">012 – 345 67 89</a></li>
+            <li><a href="mailto:info@degroeneweide.nl">info@degroeneweide.nl</a></li>
+            <li>Receptie 09:00 – 18:00</li>
+          </ul>
+        </div>
+        <div>
+          <h4>Snel naar</h4>
+          <ul>
+            <li><a href="beschikbaarheid.html">Beschikbaarheid</a></li>
+            <li><a href="reserveren.html">Reserveren</a></li>
+            <li><a href="admin.html">Beheer</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="woordmerk" aria-hidden="true">Groene <em>Weide</em></div>
+      <div class="footer-onder mono">
+        <span>© ${new Date().getFullYear()} Camping De Groene Weide</span>
+        <span>Open 1 april – 31 oktober</span>
+      </div>
+    </div>`;
+  document.body.append(footer);
+}
+
+function startReveal() {
+  const els = document.querySelectorAll(".reveal");
+  if (!("IntersectionObserver" in window)) { els.forEach(e => e.classList.add("zichtbaar")); return; }
+  const io = new IntersectionObserver(items => items.forEach(i => {
+    if (i.isIntersecting) { i.target.classList.add("zichtbaar"); io.unobserve(i.target); }
+  }), { threshold: .12 });
+  els.forEach(e => io.observe(e));
+}
+
+vulDemoData();
+document.addEventListener("DOMContentLoaded", () => { renderLayout(); startReveal(); });
