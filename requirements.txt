@@ -1,0 +1,7 @@
+ultralytics>=8.3,<9
+paddlepaddle>=3.0,<4
+paddleocr>=3.0,<4
+opencv-python>=4.9,<5
+numpy<3
+PyMySQL>=1.1,<2
+pytest>=8,<9
