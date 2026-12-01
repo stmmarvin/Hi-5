@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex">
-  <title>Beheer · Camping De Groene Weide</title>
+  <title>Beheer · Boerencamping De Groene Weide</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..600&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
@@ -30,7 +30,6 @@
         <input type="password" id="wachtwoord" autocomplete="current-password" required>
       </div>
       <button type="submit" class="btn btn-lime" style="width:100%;justify-content:center;box-shadow:inset 0 0 0 1.5px var(--lijn)">Inloggen <span class="pijl">→</span></button>
-      <p class="hint" style="margin-top:1rem">Demo: gebruiker <code>bert</code>, wachtwoord <code>groeneweide</code></p>
     </form>
   </div>
 
@@ -80,7 +79,7 @@
   const el = id => document.getElementById(id);
   let actieveTab = "reserveringen";
   let sortering = { kolom: "aankomst", oplopend: true };
-  el("login-img").src = fotoUrl(FOTO.zonsondergang, 1200);
+  el("login-img").src = fotoUrl(FOTO.erf);
   el("datum-vandaag").textContent = new Date().toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
   function toonScherm() {

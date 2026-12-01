@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Reserveren · Camping De Groene Weide</title>
+  <title>Reserveren · Boerencamping De Groene Weide</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..600&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
@@ -108,14 +108,14 @@
   const form = document.getElementById("reserveer-form");
   const el = id => document.getElementById(id);
 
-  el("kop-img").src = fotoUrl(FOTO.uitzicht, 400);
+  el("kop-img").src = fotoUrl(FOTO.koeien);
   el("verblijf").innerHTML = `<option value="">Kies een verblijf…</option>` +
     VERBLIJVEN.map(v => `<option value="${v.id}">${v.naam} · ${euro(v.prijs)} / nacht</option>`).join("");
 
   const params = new URLSearchParams(location.search);
   el("verblijf").value = verblijfById(params.get("verblijf")) ? params.get("verblijf") : "";
-  el("aankomst").value = params.get("aankomst") || vandaagISO(1);
-  el("vertrek").value = params.get("vertrek") || vandaagISO(4);
+  el("aankomst").value = params.get("aankomst") || eersteBoekbareDatum();
+  el("vertrek").value = params.get("vertrek") || plusDagen(el("aankomst").value, 3);
   if (params.get("personen")) el("personen").value = params.get("personen");
   el("aankomst").min = vandaagISO();
 
@@ -139,12 +139,17 @@
     aankomst: v => {
       if (!v) return "Kies een aankomstdatum.";
       if (v < vandaagISO()) return "De aankomstdatum kan niet in het verleden liggen.";
+      if (!inSeizoen(v)) return `De camping is open van ${SEIZOEN_TEKST}.`;
       return "";
     },
     vertrek: v => {
       if (!v) return "Kies een vertrekdatum.";
       if (el("aankomst").value && v <= el("aankomst").value) return "Vertrek moet na de aankomst liggen.";
       if (el("aankomst").value && aantalNachten(el("aankomst").value, v) > 28) return "Maximaal 28 nachten per reservering.";
+      if (el("aankomst").value && inSeizoen(el("aankomst").value)) {
+        const sf = seizoenFout(el("aankomst").value, v);
+        if (sf) return sf;
+      }
       return "";
     },
     naam: v => {
@@ -205,7 +210,7 @@
     const box = el("prijs-overzicht");
     const melding = el("beschikbaar-melding");
 
-    if (!p) {
+    if (!p || seizoenFout(aankomst, vertrek)) {
       box.innerHTML = `<h3>Groene Weide · Bon</h3>
         <p class="leeg-bon">Kies een verblijf, data<br>en aantal personen.</p>`;
       melding.innerHTML = "";

@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Camping De Groene Weide · Slaap onder de sterren</title>
-  <meta name="description" content="Camping De Groene Weide: tentplaatsen, caravan- en camperplaatsen, safaritenten en chalets. Bekijk wat er vrij is en reserveer direct online.">
+  <title>Boerencamping De Groene Weide · bij Boer Bert</title>
+  <meta name="description" content="Boerencamping De Groene Weide van Boer Bert: 60 plekken voor tent, caravan en camper en 8 safaritenten. Open van 1 april t/m 31 oktober. Bekijk wat er vrij is en reserveer direct online.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..600&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
@@ -16,11 +16,8 @@
   <section class="hero">
     <div class="container hero-grid">
       <div>
-        <div class="hero-meta mono">
-          <span>Familiecamping</span><span>12 hectare natuur</span><span>Seizoen 2027</span>
-        </div>
-        <h1>Slaap<br><em>onder de</em><br>sterren.</h1>
-        <p class="hero-tekst">Gras onder je voeten, een vuurtje bij de tent en ’s nachts niets dan krekels. Welkom op De Groene Weide.</p>
+        <h1>Slaap<br><em>op de</em><br>boerderij.</h1>
+        <p class="hero-tekst">Welkom op de boerencamping van Boer Bert.</p>
 
         <form class="snelzoek" action="beschikbaarheid.html">
           <label><span>Aankomst</span><input type="date" name="aankomst" id="hz-aankomst" required></label>
@@ -33,7 +30,7 @@
       </div>
 
       <div class="hero-foto">
-        <div class="boog"><img id="hero-img" alt="Tenten in de ochtendmist op het veld van De Groene Weide"></div>
+        <div class="boog"><img id="hero-img" alt="Hollandse molen bij zonsopkomst, weerspiegeld in de sloot"></div>
         <div id="hero-stempel"></div>
       </div>
     </div>
@@ -44,15 +41,25 @@
   <section id="over">
     <div class="container">
       <div class="sectie-kop reveal">
-        <span class="mono">01 — De camping</span>
+        <span class="mono">01 — De boerderij</span>
         <div></div>
       </div>
       <p class="statement reveal" id="statement"></p>
       <div class="intro-cijfers reveal">
-        <div><strong>35</strong><span>ruime plekken</span></div>
-        <div><strong>12<small style="font-size:.5em">ha</small></strong><span>gras, bos en water</span></div>
-        <div><strong>4,8</strong><span>gemiddeld cijfer van gasten</span></div>
-        <div><strong>0</strong><span>stadslicht ’s nachts</span></div>
+        <div><strong>60</strong><span>kampeerplekken</span></div>
+        <div><strong>5<small style="font-size:.5em">ha</small></strong><span>weide en erf</span></div>
+        <div><strong>4<small style="font-size:.5em">km</small></strong><span>tot het dorp</span></div>
+        <div><strong>7</strong><span>maanden open, april t/m oktober</span></div>
+      </div>
+
+      <div class="bert reveal">
+        <div class="bert-foto"><img id="bert-img" alt="Het erf van een boerderij met trekker"></div>
+        <div>
+          <span class="mono">Even voorstellen</span>
+          <blockquote>“Jarenlang molk ik hier koeien. Nu deel ik mijn erf met jullie.”</blockquote>
+          <p>Boer Bert had met veel plezier een melkveebedrijf. Toen hij door de stikstofmaatregelen moest stoppen, bouwde hij zijn erf om tot een kleine boerencamping. In de oude melkstal zit nu de kantine. Hier beleef je het echte plattelandsleven: rustig, midden in de natuur en met het boerenleven van dichtbij.</p>
+          <span class="handtekening">Boer Bert</span>
+        </div>
       </div>
     </div>
   </section>
@@ -62,8 +69,8 @@
       <div class="sectie-kop reveal">
         <span class="mono">02 — Te huur</span>
         <div>
-          <h2>Kies je <em>plek</em><br>in het gras.</h2>
-          <p>Neem je eigen tent, caravan of camper mee of kies een verblijf dat al voor je klaarstaat.</p>
+          <h2>Kies je <em>plek</em><br>op het erf.</h2>
+          <p>Neem je eigen tent, caravan of camper mee, of slaap in een ingerichte safaritent.</p>
         </div>
       </div>
       <div class="verblijf-grid" id="verblijf-kaarten"></div>
@@ -71,13 +78,26 @@
     </div>
   </section>
 
+  <section class="erf-sectie" id="plattegrond">
+    <div class="container">
+      <div class="sectie-kop reveal">
+        <span class="mono">03 — Plattegrond</span>
+        <div>
+          <h2>Zo ziet <em>het erf</em><br>eruit.</h2>
+          <p>Klik op een veld om daar een plek te reserveren. Het getal geeft aan hoeveel plekken er vrij zijn op je eerste mogelijke aankomstdag.</p>
+        </div>
+      </div>
+      <div class="erfkaart reveal" id="erfkaart"></div>
+    </div>
+  </section>
+
   <section id="te-doen">
     <div class="container">
       <div class="sectie-kop reveal">
-        <span class="mono">03 — Te doen</span>
+        <span class="mono">04 — Te doen</span>
         <div>
-          <h2>Een veldgids<br>voor <em>lange dagen</em>.</h2>
-          <p>Van een duik in het zwembad tot een avond bij het kampvuur. Op en rond de camping verveel je je niet.</p>
+          <h2>Het echte<br><em>plattelandsleven</em>.</h2>
+          <p>Rust, ruimte en het boerenleven van dichtbij. Dit vind je op en rond de camping.</p>
         </div>
       </div>
       <div class="veldgids reveal" id="veldgids"></div>
@@ -86,8 +106,8 @@
 
   <section class="slot">
     <div class="container">
-      <p class="mono" style="color:var(--lime)">04 — Tot snel</p>
-      <h2 class="reveal">Jouw plek<br>in het gras<br><em>wacht.</em></h2>
+      <p class="mono" style="color:var(--lime)">05 — Tot snel</p>
+      <h2 class="reveal">Het erf<br>van Bert<br><em>wacht.</em></h2>
       <div id="slot-stempel"></div>
     </div>
   </section>
@@ -96,30 +116,31 @@
 <script src="js/app.js"></script>
 <script>
 
-  document.getElementById("hero-img").src = fotoUrl(FOTO.hero, 900);
+  document.getElementById("hero-img").src = fotoUrl(FOTO.hero);
+  document.getElementById("bert-img").src = fotoUrl(FOTO.erf);
   document.getElementById("hero-stempel").innerHTML = stempelHtml();
   document.getElementById("slot-stempel").innerHTML = stempelHtml();
 
   const hzA = document.getElementById("hz-aankomst"), hzV = document.getElementById("hz-vertrek");
-  hzA.value = vandaagISO(1); hzA.min = vandaagISO();
-  hzV.value = vandaagISO(4); hzV.min = vandaagISO(2);
+  hzA.value = eersteBoekbareDatum(); hzA.min = vandaagISO(1);
+  hzV.value = plusDagen(hzA.value, 3); hzV.min = plusDagen(hzA.value, 1);
   hzA.addEventListener("change", () => {
     hzV.min = plusDagen(hzA.value, 1);
     if (hzV.value <= hzA.value) hzV.value = plusDagen(hzA.value, 1);
   });
 
-  const woorden = ["zwemmen", "fietsen", "kampvuur", "vissen", "sterren kijken", "broodjes om 8:00", "niksen"];
+  const woorden = ["buitenzwembad", "speelweide", "verse broodjes", "winkeltje met streekproducten", "kantine in de oude melkstal", "animatie", "rust en ruimte"];
   const band = woorden.map(w => `<span>${w}</span><span>✺</span>`).join("");
   document.getElementById("band").innerHTML = band + band;
 
-  const pil = id => `<span class="pil" style="background-image:url('${fotoUrl(id, 240)}')"></span>`;
+  const pil = id => `<span class="pil" style="background-image:url('${fotoUrl(id)}')"></span>`;
   document.getElementById("statement").innerHTML =
-    `Twaalf hectare ${pil(VERBLIJVEN[0].foto)} gras, bos en water. Geen drukte, wel <em>ruimte</em> ${pil(FOTO.vuur)}. Hier ben je ’s avonds bij het vuur en ’s nachts onder een hemel ${pil(FOTO.nacht)} vol sterren.`;
+    `Vijf hectare weide ${pil(FOTO.weiland)} en erf, vier kilometer buiten het dorp. Waar vroeger de koeien ${pil(FOTO.koeien)} graasden, zet jij nu je <em>tent</em> neer. En ’s avonds fiets je langs de molens ${pil(FOTO.molen)} terug.`;
 
   document.getElementById("verblijf-kaarten").innerHTML = VERBLIJVEN.map((v, i) => `
     <a class="verblijf reveal" href="reserveren.html?verblijf=${v.id}" style="transition-delay:${i * 80}ms">
       <div class="boog">
-        <img src="${fotoUrl(v.foto, 500)}" alt="${v.naam}" loading="lazy">
+        <img src="${fotoUrl(v.foto)}" alt="${v.naam}" loading="lazy">
         <span class="nr mono">N° 0${i + 1}</span>
         <span class="prijslabel">${euro(v.prijs)} / nacht</span>
       </div>
@@ -130,15 +151,38 @@
 
   const icoon = d => `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const doen = [
-    ["Verwarmd zwembad", "Open van mei t/m september.", '<path d="M4 30c4 0 4-3 8-3s4 3 8 3 4-3 8-3 4 3 8 3 4-3 8-3"/><path d="M4 39c4 0 4-3 8-3s4 3 8 3 4-3 8-3 4 3 8 3 4-3 8-3"/><path d="M16 26V9a4 4 0 0 1 8 0M30 26V9a4 4 0 0 1 8 0M16 15h14M16 21h14"/>'],
-    ["Fietsverhuur", "Routes door bos en polder.", '<circle cx="11" cy="32" r="8"/><circle cx="37" cy="32" r="8"/><path d="m11 32 8-14h12l6 14M19 18l7 14h-15M27 12h6"/>'],
-    ["Speelweide", "Trampolines, zandbak en een boomhut.", '<path d="M6 42 16 8h16l10 34M16 8h16"/><path d="M20 8v18M28 8v18"/><path d="M18 26h12v4H18z"/>'],
-    ["Visvijver", "Vissen zonder vergunning.", '<path d="M6 24c6-8 16-10 26-4l8-6v20l-8-6C22 34 12 32 6 24Z"/><circle cx="14" cy="22" r="1.5" fill="currentColor"/>'],
-    ["Kampvuuravond", "Elke vrijdag, met marshmallows.", '<path d="M24 6c6 8 10 12 10 19a10 10 0 0 1-20 0c0-4 2-7 4-9 0 4 2 6 4 6-1-6 0-11 2-16Z"/><path d="M8 42 40 34M8 34l32 8"/>'],
-    ["Broodjesservice", "Vers brood om acht uur ’s ochtends.", '<path d="M8 30c0-10 7-18 16-18s16 8 16 18v6H8Z"/><path d="M18 16l3 8M30 16l-3 8M24 13v10"/>'],
-    ["Sterren kijken", "Geen lantaarnpalen, wel de Melkweg.", '<path d="m24 6 3.5 9.5L37 19l-9.5 3.5L24 32l-3.5-9.5L11 19l9.5-3.5Z"/><path d="M38 32v8M34 36h8M10 34v6M7 37h6"/>'],
-    ["Hond mag mee", "Op de aangewezen velden.", '<circle cx="14" cy="18" r="4"/><circle cx="34" cy="18" r="4"/><circle cx="8" cy="28" r="3.5"/><circle cx="40" cy="28" r="3.5"/><path d="M24 26c5 0 10 6 10 11 0 4-4 5-10 3-6 2-10 1-10-3 0-5 5-11 10-11Z"/>']
+    ["Buitenzwembad", "Afkoelen na een warme dag.", '<path d="M4 30c4 0 4-3 8-3s4 3 8 3 4-3 8-3 4 3 8 3 4-3 8-3"/><path d="M4 39c4 0 4-3 8-3s4 3 8 3 4-3 8-3 4 3 8 3 4-3 8-3"/><path d="M16 26V9a4 4 0 0 1 8 0M30 26V9a4 4 0 0 1 8 0M16 15h14M16 21h14"/>'],
+    ["Speelweide", "Speeltoestellen en ruimte om te rennen.", '<path d="M6 42 16 8h16l10 34M16 8h16"/><path d="M20 8v18M28 8v18"/><path d="M18 26h12v4H18z"/>'],
+    ["Kantine in de melkstal", "Eten en drinken waar vroeger de koeien stonden.", '<path d="M4 22 24 8l20 14"/><path d="M8 19v23h32V19"/><path d="M18 42V30h12v12M18 30l12 12M30 30 18 42"/>'],
+    ["Winkeltje", "Streekproducten van boeren uit de buurt.", '<path d="M6 20 12 8h24l6 12"/><path d="M6 20c0 3 3 5 6 5s6-2 6-5c0 3 3 5 6 5s6-2 6-5c0 3 3 5 6 5s6-2 6-5"/><path d="M10 25v17h28V25M20 42V32h8v10"/>'],
+    ["Broodjesservice", "Bestel vóór 17:00, ophalen tussen 8:00 en 10:00.", '<path d="M8 30c0-10 7-18 16-18s16 8 16 18v6H8Z"/><path d="M18 16l3 8M30 16l-3 8M24 13v10"/>'],
+    ["Animatie", "In de zomer activiteiten voor kinderen.", '<path d="m24 6 3.5 9.5L37 19l-9.5 3.5L24 32l-3.5-9.5L11 19l9.5-3.5Z"/><path d="M38 32v8M34 36h8M10 34v6M7 37h6"/>'],
+    ["Fietsen door de polder", "De omgeving ontdekken op de fiets.", '<circle cx="11" cy="32" r="8"/><circle cx="37" cy="32" r="8"/><path d="m11 32 8-14h12l6 14M19 18l7 14h-15M27 12h6"/>'],
+    ["Verhalen van Bert", "Hoor hoe het boerenleven hier vroeger ging.", '<path d="M12 16c-4 0-6-3-6-6 3 0 5 1 6 3M36 16c4 0 6-3 6-6-3 0-5 1-6 3"/><path d="M12 14h24v12c0 9-5 16-12 16S12 35 12 26Z"/><ellipse cx="24" cy="34" rx="7" ry="5"/><circle cx="21" cy="34" r="1" fill="currentColor"/><circle cx="27" cy="34" r="1" fill="currentColor"/><circle cx="18" cy="22" r="1.5" fill="currentColor"/><circle cx="30" cy="22" r="1.5" fill="currentColor"/>']
   ];
+
+  const dag = eersteBoekbareDatum();
+  const vrij = Object.fromEntries(beschikbaarheid(dag, plusDagen(dag, 1)).map(v => [v.id, v]));
+  const veld = (id, gebied) => {
+    const v = vrij[id];
+    return `<a class="erf-tegel erf-veld" style="grid-area:${gebied}" href="reserveren.html?verblijf=${id}">
+      <span class="mono">${v.veld}</span>
+      <strong>${v.naam}</strong>
+      <span class="badge ${v.vrij ? "badge-vrij" : "badge-bezet"}">${v.vrij} van ${v.aantal} vrij</span>
+    </a>`;
+  };
+  const gebouw = (naam, tekst, gebied, extra = "erf-gebouw") =>
+    `<div class="erf-tegel ${extra}" style="grid-area:${gebied}"><strong>${naam}</strong><span class="mono">${tekst}</span></div>`;
+  document.getElementById("erfkaart").innerHTML =
+    veld("tent", "kamp") + veld("camper", "camper") + veld("safari", "achter") +
+    gebouw("Woonhuis + receptie", "Hier check je in", "huis") +
+    gebouw("Oude melkstal", "Nu de kantine", "stal") +
+    gebouw("Sanitairgebouw", "12 douches · 14 toiletten · wasruimte", "sanitair") +
+    gebouw("Zwembad", "Buitenzwembad", "zwembad", "erf-gebouw erf-water") +
+    gebouw("Parkeerplaats", "Je auto staat hier", "parkeer", "erf-parkeer") +
+    gebouw("Speelweide", "Speeltoestellen en ruimte om te rennen", "speel", "erf-speel") +
+    gebouw("Ingang / hek", "Kenteken geef je op bij het reserveren", "hek", "erf-hek") +
+    `<div class="erf-weg" style="grid-area:weg"><span class="mono">Provinciale weg</span></div>`;
   document.getElementById("veldgids").innerHTML = doen.map(([titel, tekst, pad], i) => `
     <div>
       <span class="mono">${String(i + 1).padStart(2, "0")} / 08</span>

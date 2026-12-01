@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Beschikbaarheid · Camping De Groene Weide</title>
+  <title>Beschikbaarheid · Boerencamping De Groene Weide</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..600&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
@@ -16,7 +16,7 @@
       <div>
         <span class="mono">Beschikbaarheid</span>
         <h1>Wat is er <em>vrij?</em></h1>
-        <p>Kies je data. Elk tentje hieronder staat voor één plek: groen is vrij, grijs is bezet.</p>
+        <p>Kies je data (open van 1 april t/m 31 oktober). Elk tentje staat voor één plek: groen is vrij, grijs is bezet.</p>
       </div>
       <div class="kop-boog"><img id="kop-img" alt=""></div>
     </div>
@@ -51,7 +51,7 @@
 
 <script src="js/app.js"></script>
 <script>
-  document.getElementById("kop-img").src = fotoUrl(FOTO.meer, 400);
+  document.getElementById("kop-img").src = fotoUrl(FOTO.molen);
 
   const aankomstEl = document.getElementById("aankomst");
   const vertrekEl = document.getElementById("vertrek");
@@ -61,8 +61,8 @@
 
   const params = new URLSearchParams(location.search);
   aankomstEl.min = vandaagISO();
-  aankomstEl.value = params.get("aankomst") || vandaagISO(1);
-  vertrekEl.value = params.get("vertrek") || vandaagISO(4);
+  aankomstEl.value = params.get("aankomst") || eersteBoekbareDatum();
+  vertrekEl.value = params.get("vertrek") || plusDagen(aankomstEl.value, 3);
   vertrekEl.min = plusDagen(aankomstEl.value, 1);
   if (params.get("personen")) personenEl.value = params.get("personen");
 
@@ -80,6 +80,8 @@
     if (!aankomst || !vertrek) { foutEl.textContent = "Vul een aankomst- en vertrekdatum in."; return; }
     if (aankomst < vandaagISO()) { foutEl.textContent = "De aankomstdatum kan niet in het verleden liggen."; return; }
     if (vertrek <= aankomst) { foutEl.textContent = "De vertrekdatum moet na de aankomstdatum liggen."; return; }
+    const sf = seizoenFout(aankomst, vertrek);
+    if (sf) { foutEl.textContent = sf; resultaatEl.innerHTML = ""; return; }
 
     const nachten = aantalNachten(aankomst, vertrek);
     const lijst = beschikbaarheid(aankomst, vertrek);
@@ -110,7 +112,7 @@
               : `<a class="btn btn-klein" href="${link}">${euro(prijs.totaal)} <span class="pijl">→</span></a>`;
           return `
             <div class="rij ${vol ? "vol" : ""}">
-              <div class="duim"><img src="${fotoUrl(v.foto, 240)}" alt="" loading="lazy"></div>
+              <div class="duim"><img src="${fotoUrl(v.foto)}" alt="" loading="lazy"></div>
               <div>
                 <h3>${v.naam}</h3>
                 <p>${v.omschrijving}</p>
