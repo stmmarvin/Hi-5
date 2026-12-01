@@ -44,10 +44,20 @@ python -m kenteken.herken testfotos/duits.jpg
 Verwacht: **`>>> SLAGBOOM OPEN`** (als het kenteken op de foto bij een ingeschreven gast hoort).
 
 ### 4. Testen met de camera
+**Makkelijkst** (werkt altijd, ook zonder `(.venv)`):
+
+| 🪟 Windows | 🍎 Mac / 🐧 Linux |
+|---|---|
+| `.\camera.bat --lijst` | `./camera.sh --lijst` |
+| `.\camera.bat --camera 0` | `./camera.sh --camera 0` |
+| `.\camera.bat` *(camera uit `.env`)* | `./camera.sh` |
+
+Of met `(.venv)` aan:
 ```
 python -m kenteken.camera --lijst
 python -m kenteken.camera --camera 0
 ```
+> Zie je `C:\Python314\python.exe: ... No module named 'kenteken'`? Dan staat `.venv` niet aan. Gebruik `camera.bat`, of typ eerst `.venv\Scripts\Activate.ps1`.
 Houd een foto van het kenteken (op je telefoon of geprint) voor de camera.
 Verwacht: groene balk **SLAGBOOM OPEN**. Stoppen: klik op het beeld en druk op **Q**.
 
