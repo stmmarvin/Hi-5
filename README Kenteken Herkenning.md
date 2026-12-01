@@ -70,6 +70,27 @@ Verwacht: groene balk **SLAGBOOM OPEN**. Stoppen: klik op het beeld en druk op *
 
 Later de **IP-camera** bij de slagboom? Zet dan in `.env`: `CAMERA=rtsp://gebruiker:wachtwoord@192.168.1.20:554/stream1` (adres staat in de handleiding van de camera).
 
+### Overzichtsportaal voor de beheerder (Boer Bert) — testversie
+> **Tijdelijk:** dit is een testversie om de gegevens in de database te controleren.
+> Er komt een betere versie; dan wordt deze verwijderd (`src/kenteken/overzicht.py`, `overzicht.bat`/`.sh`,
+> `tests/test_overzicht.py`, de functie `overzicht()` in `database.py` en de service `overzicht` in `compose.yaml`).
+
+Een webpagina die uit de database laat zien welke gasten met een reservering bij de slagboom zijn binnengekomen.
+
+| 🪟 Windows | 🍎 Mac / 🐧 Linux | In Docker |
+|---|---|---|
+| `.\overzicht.bat` | `./overzicht.sh` | `docker compose up -d overzicht` |
+
+De browser opent vanzelf op **http://localhost:8080** (in Docker: open dat adres zelf). Stoppen: `Ctrl` + `C`.
+
+Wat je ziet (per dag, kies een andere dag met de knoppen of de datumkiezer):
+- **Op het terrein**: verblijf loopt en de auto is bij de slagboom binnengekomen (eerste aankomst, laatst gezien).
+- **Nog niet binnengekomen**: verblijf loopt, maar de auto is nog niet langs de camera geweest.
+- **Alle passages bij de slagboom**: tijd, kenteken en naam van elke aankomst (`camerareg`).
+
+De pagina ververst zichzelf elke 30 seconden, **leest alleen** uit de database (verandert niets) en is alleen bereikbaar
+op deze computer (AVG). Er is alleen een camera bij de ingang: of een gast het terrein even verlaten heeft, is niet bekend.
+
 ### 5. Testgevallen afvinken
 Vervang `<datum>` door een datum (jaar-maand-dag, bijv. `2026-12-02`). Kijk met `python -m kenteken.receptie lijst` wat de aankomst- en vertrekdatum van je testgast is.
 
@@ -606,6 +627,7 @@ src/kenteken/
   database.py                MySQL groeneweide: verblijven, camerareg, kenteken wijzigen, opruimen
   receptie.py, opruimen.py   beheer-scripts
   testgast.py                alleen voor testen: testgast inschrijven
+  overzicht.py               overzichtsportaal voor de beheerder (webpagina, alleen lezen)
   camera.py                  live testen met webcam / IP-camera (buiten Docker)
   stemmen.py                 stemmen over meerdere camerabeelden
 train.py, evaluate.py        trainen en kwaliteitscriteria meten

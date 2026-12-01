@@ -56,3 +56,30 @@ def test_invoer_receptie():
     assert not is_geldig_voor_invoer("m-ab 1234", "F")
     assert is_geldig_voor_invoer("WX12345", "PL")
     assert not is_geldig_voor_invoer("WX12345", "XX")
+
+
+def _paren(k):
+    return [(c.kenteken, c.landcode) for c in k]
+
+
+def test_belgisch_met_0_en_reeks_met_2_letters():
+    assert ("0AZA578", "B") in _paren(kandidaten("0-AZA-578", band_code="B"))
+    assert ("9VW005", "B") in _paren(kandidaten("9-VW-005"))
+
+
+def test_wenskenteken_met_strook():
+    assert _paren(kandidaten("FIREGUY", band_code="B")) == [("FIREGUY", "B")]
+
+
+def test_wenskenteken_zonder_strook_land_onbekend():
+    assert _paren(kandidaten("BE-HAPPY")) == [("BEHAPPY", "?")]
+
+
+def test_verkeerd_gelezen_strook_valt_terug_op_alle_landen():
+    # Duitse strook als 'B' gelezen
+    assert ("KLEB5H", "D") in _paren(kandidaten("KLEB5H", band_code="B"))
+
+
+def test_kleine_letters_zijn_ruis():
+    # rond keurmerk gelezen als 'o'
+    assert _paren(kandidaten("LERoF7"))[0] == ("LERF7", "D")

@@ -13,8 +13,8 @@ from dataclasses import dataclass
 
 # Formaten na normalisatie (alleen A-Z en 0-9). Uitbreiden voor meer landen.
 PATRONEN: dict[str, list[str]] = {
-    # België: 1-ABC-123 (sinds 2008) en ouder ABC-123
-    "B": [r"[1-9][A-Z]{3}[0-9]{3}", r"[A-Z]{3}[0-9]{3}"],
+    # België: 1-ABC-123 (sinds 2008, ook 0-ABC-123 en 9-AB-123 reeksen), ouder ABC-123 en 123-ABC
+    "B": [r"[0-9][A-Z]{2,3}[0-9]{3}", r"[A-Z]{3}[0-9]{3}", r"[0-9]{3}[A-Z]{3}"],
     # Duitsland: stadscode (1-3) + 1-2 letters + 1-4 cijfers, optioneel E/H, max 8 tekens
     "D": [r"(?=[A-Z0-9]{3,9}$)[A-Z]{2,5}[1-9][0-9]{0,3}[EH]?"],
     # Frankrijk: AB-123-CD (SIV, sinds 2009) en ouder 1234-AB-56 (FNI)
@@ -29,6 +29,9 @@ PATRONEN: dict[str, list[str]] = {
     ],
 }
 _GECOMPILEERD = {land: [re.compile(p) for p in ps] for land, ps in PATRONEN.items()}
+
+# Land onbekend (geen strook gelezen, past in geen formaat, bijv. een wenskenteken).
+ONBEKEND_LAND = "?"
 
 # Landcodes die op de EU-strook kunnen staan. Landen zonder patroon hierboven
 # worden geaccepteerd zonder formaatcontrole (alleen als de strook gelezen is).
@@ -92,24 +95,45 @@ def _varianten(tekst: str):
 
 
 def kandidaten(ocr_tekst: str, band_code: str | None = None) -> list[Kandidaat]:
-    """Alle (kenteken, land)-combinaties die passen, minst aangepaste eerst."""
-    tekst = normaliseer(ocr_tekst)
-    if not tekst:
+    """Alle (kenteken, land)-combinaties die passen, minst aangepaste eerst.
+
+    Volgorde van proberen:
+    1. formaat van het land op de EU-strook (als die gelezen is);
+    2. lukt dat niet (strook verkeerd gelezen?): formaten van alle landen;
+    3. lukt dat ook niet (bijv. wenskenteken 'FIREGUY'): de tekst zoals gelezen,
+       met het land van de strook of '?' als onbekend.
+    Veilig, want de slagboom opent alleen bij een exacte match met een gast.
+    """
+    if not ocr_tekst:
+        return []
+    # Kenteken-tekens zijn hoofdletters; kleine letters zijn meestal ruis
+    # (bijv. het ronde keurmerk dat als 'o' gelezen wordt). Probeer beide.
+    teksten = list(dict.fromkeys(t for t in (
+        normaliseer(re.sub(r"[a-z]", "", ocr_tekst)), normaliseer(ocr_tekst)) if t))
+    if not teksten:
         return []
 
     if band_code and band_code not in _GECOMPILEERD:
-        if band_code in BEKENDE_LANDCODES and 2 <= len(tekst) <= 10:
-            return [Kandidaat(tekst, band_code, 0)]
+        if band_code in BEKENDE_LANDCODES and 2 <= len(teksten[0]) <= 10:
+            return [Kandidaat(teksten[0], band_code, 0)]
         return []
 
-    landen = [band_code] if band_code else list(_GECOMPILEERD)
-    gevonden: dict[tuple[str, str], int] = {}
-    for variant, n in _varianten(tekst):
-        for land in landen:
-            if past_bij_land(variant, land):
-                sleutel = (variant, land)
-                if sleutel not in gevonden or n < gevonden[sleutel]:
-                    gevonden[sleutel] = n
+    def zoek(landen: list[str]) -> dict[tuple[str, str], int]:
+        gevonden: dict[tuple[str, str], int] = {}
+        for tekst in teksten:
+            for variant, n in _varianten(tekst):
+                for land in landen:
+                    if past_bij_land(variant, land):
+                        sleutel = (variant, land)
+                        if sleutel not in gevonden or n < gevonden[sleutel]:
+                            gevonden[sleutel] = n
+        return gevonden
+
+    gevonden = zoek([band_code]) if band_code else {}
+    if not gevonden:
+        gevonden = zoek(list(_GECOMPILEERD))
+    if not gevonden and 2 <= len(teksten[0]) <= 8:
+        gevonden = {(teksten[0], band_code or ONBEKEND_LAND): 0}
 
     return sorted(
         (Kandidaat(k, land, n) for (k, land), n in gevonden.items()),

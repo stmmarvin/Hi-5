@@ -36,6 +36,14 @@ services:
     restart: unless-stopped
     command: ["python", "-m", "kenteken.opruimen", "--elk-uur"]
 
+  # Overzichtsportaal voor de beheerder: http://localhost:8080 (alleen deze computer).
+  overzicht:
+    <<: *app
+    restart: unless-stopped
+    command: ["python", "-m", "kenteken.overzicht", "--host", "0.0.0.0", "--geen-browser"]
+    ports:
+      - "127.0.0.1:${OVERZICHT_POORT:-8080}:8080"
+
   # Alleen voor testen: MySQL met de tabellen van groeneweide.
   db:
     image: mysql:8.0

@@ -76,3 +76,12 @@ def test_database_zonder_landcode_matcht_op_kenteken():
     # De bestaande database 'groeneweide' slaat geen landcode op.
     zonder_land = Reservering(7, "gast 7", "AB123CD", None, VANDAAG, VANDAAG + timedelta(days=2))
     assert besluit("AB-123-CD", [zonder_land]).resultaat is Resultaat.OPEN
+
+
+def test_wenskenteken_opent_bij_exacte_match():
+    gast = Reservering(8, "gast 8", "FIREGUY", None, VANDAAG, VANDAAG + timedelta(days=2))
+    assert besluit("FIREGUY", [gast]).resultaat is Resultaat.OPEN
+
+
+def test_wenskenteken_opent_niet_zonder_reservering():
+    assert besluit("FIREGUY", [DUITS]).resultaat is Resultaat.INTERCOM
