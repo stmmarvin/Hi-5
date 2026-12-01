@@ -23,13 +23,20 @@ def main() -> None:
     p.add_argument("--imgsz", type=int, default=640)
     p.add_argument("--batch", type=int, default=16)
     p.add_argument("--device", default=None, help="0 voor GPU, 'cpu' voor CPU")
+    p.add_argument("--hervat", default=None, metavar="LAST_PT",
+                   help="onderbroken training hervatten, bijv. runs/detect/runs/kenteken-4/weights/last.pt")
     args = p.parse_args()
 
-    model = YOLO(args.model)
-    model.train(
-        data=args.data, epochs=args.epochs, imgsz=args.imgsz, batch=args.batch,
-        device=args.device, patience=15, project="runs", name="kenteken",
-    )
+    if args.hervat:
+        # Gaat verder waar de training stopte, met dezelfde instellingen als toen.
+        model = YOLO(args.hervat)
+        model.train(resume=True)
+    else:
+        model = YOLO(args.model)
+        model.train(
+            data=args.data, epochs=args.epochs, imgsz=args.imgsz, batch=args.batch,
+            device=args.device, patience=15, project="runs", name="kenteken",
+        )
     metrics = model.val()
     print(f"mAP50-95: {metrics.box.map:.3f} | mAP50: {metrics.box.map50:.3f} | recall: {metrics.box.mr:.3f}")
 
