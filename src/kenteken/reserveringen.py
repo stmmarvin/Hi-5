@@ -41,6 +41,9 @@ PRIJS_PER_PERSOON = Decimal("4.50")
 TOERISTENBELASTING = Decimal("1.25")
 MAX_NACHTEN = 28
 MAX_PERSONEN = 6
+# False = het hele jaar boeken (nu, om te testen). True = alleen in het seizoen.
+# Gelijk houden met ALLEEN_IN_SEIZOEN in website/js/app.js.
+ALLEEN_IN_SEIZOEN = False
 SEIZOEN_MAANDEN = range(4, 11)  # 1 april t/m 31 oktober
 SEIZOEN_TEKST = "1 april t/m 31 oktober"
 
@@ -67,7 +70,7 @@ def boekingsnummer(bezoeker_id: int) -> str:
 # --- Controles en prijs ---------------------------------------------------------
 
 def in_seizoen(d: date) -> bool:
-    return d.month in SEIZOEN_MAANDEN
+    return not ALLEEN_IN_SEIZOEN or d.month in SEIZOEN_MAANDEN
 
 
 def bereken_prijs(type_id: str, aankomst: date, vertrek: date, personen: int) -> Decimal:
@@ -100,7 +103,7 @@ def controleer_periode(aankomst: date | None, vertrek: date | None, vandaag: dat
             fouten["vertrek"] = "Vertrek moet na de aankomst liggen."
         elif (vertrek - aankomst).days > MAX_NACHTEN:
             fouten["vertrek"] = f"Maximaal {MAX_NACHTEN} nachten per reservering."
-        elif "aankomst" not in fouten and (
+        elif ALLEEN_IN_SEIZOEN and "aankomst" not in fouten and (
                 not in_seizoen(laatste_nacht) or laatste_nacht.year != aankomst.year):
             fouten["vertrek"] = f"Je verblijf moet binnen het seizoen vallen ({SEIZOEN_TEKST})."
     return fouten
