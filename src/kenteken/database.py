@@ -61,6 +61,28 @@ def _naar_reservering(rij: dict) -> Reservering:
     )
 
 
+@contextmanager
+def slot(conn, naam: str):
+    """Eén schrijver tegelijk, want de id-kolommen hebben geen AUTO_INCREMENT.
+
+    Zonder slot geven twee schrijvers tegelijk een deadlock. Slaat op (commit)
+    voordat het slot vrijkomt, zodat de volgende het nieuwe nummer ziet.
+    """
+    with conn.cursor() as cur:
+        conn.commit()  # vers beginnen: anders telt een oude momentopname mee
+        cur.execute("SELECT GET_LOCK(%s, 5) AS ok", (naam,))
+        if not cur.fetchone()["ok"]:
+            raise RuntimeError("De database is even bezet. Probeer het opnieuw.")
+        try:
+            yield
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            cur.execute("SELECT RELEASE_LOCK(%s)", (naam,))
+
+
 # --- Slagboom -----------------------------------------------------------------
 
 def zoek_reserveringen(conn, kandidaten: list[Kandidaat]) -> list[Reservering]:
@@ -82,7 +104,7 @@ def log_camerareg(conn, besluit: Besluit, tijdstip: datetime) -> int | None:
     if besluit.resultaat is not Resultaat.OPEN or besluit.reservering is None:
         return None
     kenteken = besluit.reservering.kenteken
-    with conn.cursor() as cur:
+    with slot(conn, "groeneweide_camerareg"), conn.cursor() as cur:
         # camerareg_id heeft geen AUTO_INCREMENT: volgend nummer zelf bepalen.
         cur.execute("SELECT COALESCE(MAX(camerareg_id), 0) + 1 AS id FROM camerareg FOR UPDATE")
         nieuw_id = cur.fetchone()["id"]
