@@ -1,0 +1,10 @@
+# YOLO-dataset. Bij export uit Roboflow kun je hun data.yaml gebruiken;
+# zorg dat de klassen overeenkomen (kenteken = klasse met 'plate' in de naam).
+path: data
+train: images/train
+val: images/val
+test: images/test
+
+names:
+  0: license_plate
+  1: eu_band   # optioneel: blauwe EU-strook met landcode

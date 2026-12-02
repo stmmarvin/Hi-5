@@ -35,3 +35,25 @@ coverage/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# AI-model en data (te groot / persoonsgegevens: niet committen)
+models/*
+!models/.gitkeep
+runs/
+data/images/
+data/labels/
+*.pt
+# Testfoto's bevatten kentekens (AVG): niet in git
+testfotos/*
+!testfotos/labels.voorbeeld.csv
+!testfotos/.gitkeep
+rapporten/
+*.egg-info/
+data/roboflow/
+data/samengevoegd/
