@@ -1,27 +1,43 @@
 
 const VERBLIJVEN = [
-  { id: "tent",    naam: "Tentplaats",    foto: "1571863533956-01c88e79957e", aantal: 12, prijs: 22, maxPersonen: 4,
-    omschrijving: "Ruime plek op het gras, 100 m², stroom optioneel." },
-  { id: "caravan", naam: "Caravanplaats", foto: "1523987355523-c7b5b0dd90a7", aantal: 10, prijs: 28, maxPersonen: 5,
-    omschrijving: "Comfortplaats met stroom, water en afvoer." },
-  { id: "camper",  naam: "Camperplaats",  foto: "1515876305430-f06edab8282a", aantal: 6,  prijs: 30, maxPersonen: 4,
-    omschrijving: "Verharde plek aan de rand van het bos, met servicepunt." },
-  { id: "safari",  naam: "Safaritent",    foto: "1525811902-f2342640856e",   aantal: 4,  prijs: 79, maxPersonen: 5,
-    omschrijving: "Ingerichte canvas tent met bedden, keuken en eigen vuurplaats." },
-  { id: "chalet",  naam: "Chalet",        foto: "1449158743715-0a90ebb6d2d8", aantal: 3,  prijs: 99, maxPersonen: 6,
-    omschrijving: "Houten chalet tussen de dennen, met badkamer en terras." }
+  { id: "tent",   naam: "Tent- of caravanplaats", foto: "tent-heinsen",      veld: "Kampeerveld",    aantal: 40, prijs: 24, maxPersonen: 6,
+    omschrijving: "Ruime plek op het kampeerveld, vlak bij het sanitairgebouw. Stroom optioneel." },
+  { id: "camper", naam: "Camperplaats",           foto: "caravan-ottendorf", veld: "Camperveld",     aantal: 12, prijs: 30, maxPersonen: 4,
+    omschrijving: "Plek op het camperveld met stroompaal en een servicepunt voor water en afvoer." },
+  { id: "safari", naam: "Safaritent",             foto: "safaritent",        veld: "Achterste veld", aantal: 8,  prijs: 79, maxPersonen: 5,
+    omschrijving: "Ingerichte tent op een houten vlonder, met bedden en keukentje. Op het rustige achterste veld." }
 ];
 
-const fotoUrl = (id, w = 800) =>
-  `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=${w}&q=72`;
+const SEIZOEN_TEKST = "1 april t/m 31 oktober";
+function inSeizoen(iso) {
+  const maand = Number(iso.slice(5, 7));
+  return maand >= 4 && maand <= 10;
+}
+function eersteBoekbareDatum() {
+  const morgen = vandaagISO(1);
+  if (inSeizoen(morgen)) return morgen;
+  const jaar = Number(morgen.slice(0, 4)) + (Number(morgen.slice(5, 7)) > 10 ? 1 : 0);
+  return `${jaar}-04-01`;
+}
+// Aankomst en de laatste nacht moeten allebei in hetzelfde seizoen vallen
+function seizoenFout(aankomst, vertrek) {
+  if (!inSeizoen(aankomst)) return `De camping is alleen open van ${SEIZOEN_TEKST}.`;
+  const laatsteNacht = plusDagen(vertrek, -1);
+  if (!inSeizoen(laatsteNacht) || laatsteNacht.slice(0, 4) !== aankomst.slice(0, 4))
+    return `Je verblijf moet binnen het seizoen vallen (${SEIZOEN_TEKST}).`;
+  return "";
+}
+
+const fotoUrl = naam => `img/${naam}.jpg`;
 
 const FOTO = {
-  hero: "1533873984035-25970ab07461",
-  nacht: "1537905569824-f89f14cceb68",
-  uitzicht: "1532339142463-fd0a8979791a",
-  meer: "1520824071669-892f70d8a23d",
-  zonsondergang: "1542718610-a1d656d1884c",
-  vuur: "1478131143081-80f7f84ca84d"
+  hero: "hero-kinderdijk",
+  koeien: "koeien-kollum",
+  erf: "boerderij-esrand",
+  molen: "molen-weiland",
+  trekker: "trekker",
+  weiland: "weiland-drenthe",
+  fietsen: "tent-langoed"
 };
 
 const LOGO_SVG = `<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#d4ff3f"/><path d="M7 23 16 8l9 15Z" fill="#0f2419"/><path d="M16 23v-7" stroke="#d4ff3f" stroke-width="2"/><circle cx="23" cy="10" r="1.6" fill="#0f2419"/></svg>`;
@@ -39,7 +55,7 @@ function stempelHtml(href = "reserveren.html", tekst = "Reserveer nu · Reservee
 
 const PRIJS_PER_PERSOON = 4.5;   
 const TOERISTENBELASTING = 1.25; 
-const OPSLAG_KEY = "groeneweide_reserveringen";
+const OPSLAG_KEY = "groeneweide_reserveringen_v2";
 
 const euro = n => new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(n);
 
@@ -158,17 +174,18 @@ function isGeldigKenteken(k) {
 function vulDemoData() {
   if (localStorage.getItem(OPSLAG_KEY)) return;
   const namen = [
-    ["Jan de Vries", "jan.devries@example.nl", "0612345678", "12-ABC-3", "caravan", 3, 2, 7],
-    ["Fatima El Amrani", "fatima@example.nl", "0687654321", "XK-123-B", "chalet", 5, 5, 4],
+    ["Jan de Vries", "jan.devries@example.nl", "0612345678", "12-ABC-3", "tent", 3, 2, 7],
+    ["Fatima El Amrani", "fatima@example.nl", "0687654321", "XK-123-B", "safari", 5, 5, 4],
     ["Pieter Bakker", "p.bakker@example.nl", "0645678912", "GH-44-KL", "tent", 2, 0, 3],
     ["Sanne Jansen", "sanne.j@example.nl", "0623456789", "7-TXZ-45", "camper", 2, 10, 5],
     ["Mehmet Yilmaz", "m.yilmaz@example.nl", "0634567891", "45-RT-88", "safari", 4, 1, 6],
     ["Lisa Visser", "lisa.visser@example.nl", "0656789123", "S-123-PP", "tent", 3, 14, 2],
-    ["Kees Mulder", "kees@example.nl", "0678912345", "VB-27-NZ", "caravan", 2, -2, 5]
+    ["Kees Mulder", "kees@example.nl", "0678912345", "VB-27-NZ", "tent", 2, 0, 5]
   ];
   const lijst = namen.map(([naam, email, telefoon, kenteken, verblijf, personen, start, duur], i) => {
-    const aankomst = vandaagISO(start);
-    const vertrek = vandaagISO(start + duur);
+    const basis = inSeizoen(vandaagISO()) ? vandaagISO() : eersteBoekbareDatum();
+    const aankomst = plusDagen(basis, start);
+    const vertrek = plusDagen(basis, start + duur);
     const p = berekenPrijs(verblijf, aankomst, vertrek, personen);
     return {
       nummer: `GW-${new Date().getFullYear()}-${10001 + i}`,
@@ -219,23 +236,25 @@ function renderLayout() {
     <div class="container">
       <div class="footer-grid">
         <div>
-          <h4>Sinds 1987</h4>
+          <h4>Boerencamping sinds 1987</h4>
           <p class="citaat">“Hier ruik je ’s ochtends nog het gras.”</p>
+          <p class="mono" style="margin-top:.8rem;color:rgba(244,238,226,.5)">— Boer Bert</p>
         </div>
         <div>
           <h4>Vind ons</h4>
           <ul>
-            <li>Weideweg 12</li>
+            <li>Boer Bert · Weideweg 12</li>
+            <li>Buitengebied, 4 km van het dorp</li>
             <li>1234 AB Groendorp</li>
-            <li class="mono" style="color:rgba(244,238,226,.5)">N 52°05′ · E 5°07′</li>
-          </ul>
+            </ul>
         </div>
         <div>
           <h4>Contact</h4>
           <ul>
             <li><a href="tel:0123456789">012 – 345 67 89</a></li>
             <li><a href="mailto:info@degroeneweide.nl">info@degroeneweide.nl</a></li>
-            <li>Receptie 09:00 – 18:00</li>
+            <li>Receptie in het woonhuis, 09:00 – 18:00</li>
+            <li><a href="https://www.facebook.com/" target="_blank" rel="noopener">Volg ons op Facebook</a></li>
           </ul>
         </div>
         <div>
@@ -249,7 +268,7 @@ function renderLayout() {
       </div>
       <div class="woordmerk" aria-hidden="true">Groene <em>Weide</em></div>
       <div class="footer-onder mono">
-        <span>© ${new Date().getFullYear()} Camping De Groene Weide</span>
+        <span>© ${new Date().getFullYear()} Boerencamping De Groene Weide</span>
         <span>Open 1 april – 31 oktober</span>
       </div>
     </div>`;
