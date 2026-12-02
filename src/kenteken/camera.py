@@ -21,7 +21,7 @@ os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")  # geen ruis bij het zoeken n
 
 import cv2  # noqa: E402
 
-from kenteken import config
+from kenteken import config, live
 from kenteken.beslissing import Besluit, Resultaat, beslis
 from kenteken.database import log_camerareg, verbinding, zoek_reserveringen
 from kenteken.pipeline import Lezing, laad_modellen, lees_kenteken
@@ -118,6 +118,9 @@ def main(argv: list[str] | None = None) -> int:
     laatst_gezien = 0.0
     resultaat: tuple[str, tuple, float] | None = None  # (tekst, kleur, tonen tot)
     recent: dict = {}  # (kenteken, land) -> tijdstip verwerkt
+    # Live doorgeven aan het beheer op de website. Geen camera-adres meesturen:
+    # bij een IP-camera staat daar het wachtwoord in.
+    hartslag = live.Hartslag(f"camera {args.camera}" if str(args.camera).isdigit() else "IP-camera")
 
     try:
         while True:
@@ -125,6 +128,7 @@ def main(argv: list[str] | None = None) -> int:
             if not ok or frame is None:
                 print("Geen beeld meer van de camera.", file=sys.stderr)
                 break
+            hartslag.tik()
             nu = time.monotonic()
             bezig_met_tonen = resultaat is not None and nu < resultaat[2]
 
@@ -150,6 +154,13 @@ def main(argv: list[str] | None = None) -> int:
                             resultaat = (f"INTERCOM - {kenteken}: {besluit.reden}", ROOD, nu + TOON_RESULTAAT_S)
                         print(f"[{datetime.now():%H:%M:%S}] {kenteken} -> {besluit.resultaat.value} "
                               f"({besluit.reden}) in {verstreken:.2f} s")
+                        live.meld({
+                            "soort": "besluit", "bron": hartslag.bron,
+                            "resultaat": besluit.resultaat.value, "reden": besluit.reden,
+                            "kenteken": akkoord[0], "land": akkoord[1],
+                            "naam": besluit.reservering.naam
+                            if besluit.resultaat is Resultaat.OPEN and besluit.reservering else "",
+                        })
                         stemmer.reset()
                         eerste_detectie = None
                     elif akkoord:
@@ -159,6 +170,8 @@ def main(argv: list[str] | None = None) -> int:
                         resultaat = ("INTERCOM - kenteken niet herkend binnen 3 s", ROOD, nu + TOON_RESULTAAT_S)
                         print(f"[{datetime.now():%H:%M:%S}] niet herkend binnen "
                               f"{config.MAX_VERWERKINGSTIJD_S:.0f} s -> INTERCOM")
+                        live.meld({"soort": "besluit", "bron": hartslag.bron, "resultaat": "INTERCOM",
+                                   "reden": "kenteken niet herkend binnen 3 s"})
                         stemmer.reset()
                         eerste_detectie = None
                 elif nu - laatst_gezien > GEEN_KENTEKEN_RESET_S:
@@ -181,6 +194,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         cap.release()
         cv2.destroyAllWindows()
+        live.meld({"soort": "uit"}, wacht=True)
     return 0
 
 

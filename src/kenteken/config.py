@@ -55,3 +55,11 @@ GEBEURTENIS_AANKOMST = "A"
 
 # Maximaal aantal kandidaat-lezingen dat in de database wordt opgezocht.
 MAX_KANDIDATEN = 50
+
+# Website (python -m kenteken.website). De camera meldt hier live wat hij ziet,
+# zodat het beheer het toont. Leeg = niet melden.
+WEBSITE_URL = os.getenv("WEBSITE_URL", "http://127.0.0.1:8000")
+WEBSITE_POORT = int(os.getenv("WEBSITE_POORT", "8000"))
+# Inloggen bij Beheer op de website. Zet in .env een eigen wachtwoord.
+BEHEER_GEBRUIKER = os.getenv("BEHEER_GEBRUIKER", "bert")
+BEHEER_WACHTWOORD = os.getenv("BEHEER_WACHTWOORD", "groeneweide")

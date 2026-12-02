@@ -70,6 +70,12 @@ Verwacht: groene balk **SLAGBOOM OPEN**. Stoppen: klik op het beeld en druk op *
 
 Later de **IP-camera** bij de slagboom? Zet dan in `.env`: `CAMERA=rtsp://gebruiker:wachtwoord@192.168.1.20:554/stream1` (adres staat in de handleiding van de camera).
 
+### Website met reserveren en beheer
+`.\website.bat` (Mac/Linux: `./website.sh`) → http://localhost:8000. Een reservering op de website komt in
+`bezoekers` + `verblijven`, dus de camera opent daarna de slagboom voor dat kenteken. Start de camera in een tweede
+venster: het beheer (http://localhost:8000/admin.html) toont dan live of de camera aan staat, wat hij ziet en wie er
+binnen is. Zie [website/README.md](website/README.md).
+
 ### Overzichtsportaal voor de beheerder (Boer Bert) — testversie
 > **Tijdelijk:** dit is een testversie om de gegevens in de database te controleren.
 > Er komt een betere versie; dan wordt deze verwijderd (`src/kenteken/overzicht.py`, `overzicht.bat`/`.sh`,
@@ -108,7 +114,7 @@ Vervang `<datum>` door een datum (jaar-maand-dag, bijv. `2026-12-02`). Kijk met 
 | ☐ | 10 | Register | Zie stap 6 | regel met `A` (aankomst) erbij |
 | ☐ | 11 | Receptie wijzigt kenteken | `python -m kenteken.receptie wijzig-kenteken --bezoeker 1 --kenteken "FUK 1408H" --land D` | `Kenteken ... gewijzigd` |
 | ☐ | 12 | Verwijderen na vertrek (AVG) | Zie stap 7 | kenteken `(verwijderd)` |
-| ☐ | 13 | Automatische tests | `python -m pytest -q` | `25 passed` |
+| ☐ | 13 | Automatische tests | `python -m pytest -q` | `63 passed` |
 
 *`...` = `python -m kenteken.herken testfotos/duits.jpg`. Een foto in een andere map kan ook: `python -m kenteken.herken C:\pad\naar\foto.jpg`.*
 
@@ -432,7 +438,7 @@ docker compose up -d opruimen
 ```bash
 docker compose run --rm app pytest -q
 ```
-Je moet iets zien als **`25 passed`**. Alles groen = de beslisregels kloppen.
+Je moet iets zien als **`63 passed`**. Alles groen = de beslisregels kloppen.
 
 ---
 
@@ -629,6 +635,9 @@ src/kenteken/
   testgast.py                alleen voor testen: testgast inschrijven
   overzicht.py               overzichtsportaal voor de beheerder (webpagina, alleen lezen)
   camera.py                  live testen met webcam / IP-camera (buiten Docker)
+  website.py                 website + beheer (website.bat), gekoppeld aan de database
+  reserveringen.py           reserveringen van de website in bezoekers/verblijven
+  live.py                    camera meldt live aan het beheer wat hij ziet
   stemmen.py                 stemmen over meerdere camerabeelden
 train.py, evaluate.py        trainen en kwaliteitscriteria meten
 tests/                       unit-tests

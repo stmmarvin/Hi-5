@@ -1,0 +1,134 @@
+"""Websiteserver testen zonder echte database (de databasefuncties worden vervangen)."""
+import json
+import threading
+import urllib.error
+import urllib.request
+from contextlib import contextmanager
+from datetime import date
+from http.server import ThreadingHTTPServer
+
+import pytest
+
+from kenteken import reserveringen, website
+
+
+@pytest.fixture
+def server(monkeypatch):
+    opgeslagen = []
+
+    @contextmanager
+    def nep_verbinding():
+        yield object()
+
+    def nep_voeg_toe(conn, r):
+        opgeslagen.append(r)
+        return {"nummer": "GW-00001", "kenteken": r.kenteken, "aankomst": r.aankomst.isoformat()}
+
+    monkeypatch.setattr(website, "verbinding", nep_verbinding)
+    monkeypatch.setattr(reserveringen, "voeg_toe", nep_voeg_toe)
+    monkeypatch.setattr(reserveringen, "beschikbaarheid", lambda conn, a, v: {"totaal": 60, "bezet": 3, "vrij": 57})
+    monkeypatch.setattr(reserveringen, "alle_reserveringen", lambda conn: [{"naam": "Jan", "kenteken": "AB123C"}])
+    monkeypatch.setattr(reserveringen, "passages", lambda conn, dag: [])
+    monkeypatch.setattr(website.config, "BEHEER_GEBRUIKER", "bert")
+    monkeypatch.setattr(website.config, "BEHEER_WACHTWOORD", "geheim")
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), website._Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    srv.opgeslagen = opgeslagen
+    srv.adres = f"http://127.0.0.1:{srv.server_address[1]}"
+    yield srv
+    srv.shutdown()
+    srv.server_close()
+
+
+def _vraag(srv, pad, data=None, token=None, methode=None):
+    headers = {"Content-Type": "application/json"} if data is not None else {}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    verzoek = urllib.request.Request(srv.adres + pad, headers=headers, method=methode,
+                                     data=None if data is None else json.dumps(data).encode())
+    try:
+        with urllib.request.urlopen(verzoek, timeout=5) as antwoord:
+            return antwoord.status, antwoord.read(), antwoord.headers
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), e.headers
+
+
+def _json(srv, *args, **kwargs):
+    status, inhoud, _ = _vraag(srv, *args, **kwargs)
+    return status, json.loads(inhoud)
+
+
+def _seizoen():
+    jaar = date.today().year + 1
+    return f"{jaar}-05-01", f"{jaar}-05-04"
+
+
+def test_website_pagina_en_geen_bestanden_buiten_de_map(server):
+    status, inhoud, headers = _vraag(server, "/")
+    assert status == 200 and b"<html" in inhoud.lower()
+    assert headers["Content-Type"].startswith("text/html")
+    assert _vraag(server, "/../src/kenteken/config.py")[0] == 404
+    assert _vraag(server, "/%2e%2e/.env.example")[0] == 404
+
+
+def test_beschikbaarheid(server):
+    aankomst, vertrek = _seizoen()
+    status, inhoud = _json(server, f"/api/beschikbaarheid?aankomst={aankomst}&vertrek={vertrek}")
+    assert status == 200 and inhoud["vrij"] == 57
+    status, inhoud = _json(server, f"/api/beschikbaarheid?aankomst={vertrek}&vertrek={aankomst}")
+    assert status == 400 and "vertrek" in inhoud["fouten"]
+
+
+def test_reserveren_schrijft_naar_database(server):
+    aankomst, vertrek = _seizoen()
+    status, inhoud = _json(server, "/api/reserveringen", data={
+        "verblijf": "tent", "aankomst": aankomst, "vertrek": vertrek, "personen": 2,
+        "naam": "Jan de Vries", "email": "jan@example.nl", "telefoon": "0612345678",
+        "kenteken": "ab-123-c", "landcode": "NL",
+    })
+    assert status == 201 and inhoud["nummer"] == "GW-00001"
+    assert server.opgeslagen[0].kenteken == "AB123C"
+
+
+def test_reserveren_met_fouten(server):
+    status, inhoud = _json(server, "/api/reserveringen", data={"verblijf": "tent"})
+    assert status == 400 and {"naam", "kenteken", "aankomst"} <= set(inhoud["fouten"])
+    assert server.opgeslagen == []
+
+
+def test_beheer_alleen_na_inloggen(server):
+    assert _json(server, "/api/beheer/reserveringen")[0] == 401
+    assert _json(server, "/api/login", data={"gebruiker": "bert", "wachtwoord": "fout"})[0] == 401
+
+    status, inhoud = _json(server, "/api/login", data={"gebruiker": "Bert", "wachtwoord": "geheim"})
+    assert status == 200
+    token = inhoud["token"]
+    status, inhoud = _json(server, "/api/beheer/reserveringen", token=token)
+    assert status == 200 and inhoud["reserveringen"][0]["kenteken"] == "AB123C"
+
+    _json(server, "/api/logout", data={}, token=token)
+    assert _json(server, "/api/beheer/reserveringen", token=token)[0] == 401
+
+
+def test_camera_meldt_live_aan_beheer(server):
+    website.camera_status.__init__()
+    _json(server, "/api/camera", data={"soort": "hartslag", "bron": "camera 0"})
+    _json(server, "/api/camera", data={"soort": "besluit", "resultaat": "OPEN", "kenteken": "AB123C"})
+    token = _json(server, "/api/login", data={"gebruiker": "bert", "wachtwoord": "geheim"})[1]["token"]
+    status, inhoud = _json(server, "/api/beheer/slagboom", token=token)
+    assert status == 200
+    assert inhoud["camera"]["aan"] is True
+    assert inhoud["camera"]["meldingen"][0]["kenteken"] == "AB123C"
+
+
+def test_database_onbereikbaar_geeft_nette_melding(server, monkeypatch):
+    @contextmanager
+    def kapot():
+        raise ConnectionError("geen database")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(website, "verbinding", kapot)
+    aankomst, vertrek = _seizoen()
+    status, inhoud = _json(server, f"/api/beschikbaarheid?aankomst={aankomst}&vertrek={vertrek}")
+    assert status == 503 and "database" in inhoud["fout"].lower()

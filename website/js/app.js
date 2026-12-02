@@ -53,9 +53,51 @@ function stempelHtml(href = "reserveren.html", tekst = "Reserveer nu · Reservee
   </a>`;
 }
 
-const PRIJS_PER_PERSOON = 4.5;   
-const TOERISTENBELASTING = 1.25; 
-const OPSLAG_KEY = "groeneweide_reserveringen_v2";
+// Gelijk houden met src/kenteken/reserveringen.py (de server rekent ook zelf na)
+const PRIJS_PER_PERSOON = 4.5;
+const TOERISTENBELASTING = 1.25;
+// De database weet niet welk type plek een gast heeft: alle plekken worden samen geteld
+const TOTAAL_PLEKKEN = VERBLIJVEN.reduce((s, v) => s + v.aantal, 0);
+const BOEKING_KEY = "groeneweide_laatste_boeking";
+
+// Oude reserveringen uit de browser opruimen (staan nu in de database)
+try { localStorage.removeItem("groeneweide_reserveringen_v2"); } catch {}
+
+// --- Server (python -m kenteken.website) ---------------------------------------
+class ApiFout extends Error {
+  constructor(melding, status, fouten) { super(melding); this.status = status; this.fouten = fouten || {}; }
+}
+
+async function api(pad, { methode = "GET", data, token } = {}) {
+  if (location.protocol === "file:")
+    throw new ApiFout("Start de website met website.bat (of python -m kenteken.website) en open http://localhost:8000.", 0);
+  const headers = {};
+  if (data !== undefined) headers["Content-Type"] = "application/json";
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  let antwoord;
+  try {
+    antwoord = await fetch(pad, { method: methode, headers, body: data === undefined ? undefined : JSON.stringify(data) });
+  } catch {
+    throw new ApiFout("De server is niet bereikbaar. Draait website.bat nog?", 0);
+  }
+  let inhoud = {};
+  try { inhoud = await antwoord.json(); } catch {}
+  if (!antwoord.ok) throw new ApiFout(inhoud.fout || `Er ging iets mis (${antwoord.status}).`, antwoord.status, inhoud.fouten);
+  return inhoud;
+}
+
+// Hoeveel plekken er nog vrij zijn in een periode, per verblijftype.
+// Elk type kan hooguit zijn eigen aantal plekken hebben, en nooit meer dan er in totaal vrij is.
+async function haalBeschikbaarheid(aankomst, vertrek) {
+  const b = await api(`/api/beschikbaarheid?aankomst=${aankomst}&vertrek=${vertrek}`);
+  return {
+    ...b,
+    types: VERBLIJVEN.map(v => {
+      const vrij = Math.min(v.aantal, b.vrij);
+      return { ...v, vrij, bezet: v.aantal - vrij };
+    })
+  };
+}
 
 const euro = n => new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(n);
 
@@ -107,55 +149,44 @@ function berekenPrijs(verblijfId, aankomst, vertrek, personen) {
   return { nachten, verblijf, personenKosten, belasting, totaal: verblijf + personenKosten + belasting };
 }
 
-function haalReserveringen() {
-  try {
-    return JSON.parse(localStorage.getItem(OPSLAG_KEY)) || [];
-  } catch {
-    return [];
-  }
-}
-
-function bewaarReserveringen(lijst) {
-  localStorage.setItem(OPSLAG_KEY, JSON.stringify(lijst));
-}
-
-function maakBoekingsnummer() {
-  const jaar = new Date().getFullYear();
-  const rnd = Math.floor(10000 + Math.random() * 90000);
-  return `GW-${jaar}-${rnd}`;
-}
-
-function voegReserveringToe(r) {
-  const lijst = haalReserveringen();
-  r.nummer = maakBoekingsnummer();
-  r.aangemaakt = new Date().toISOString();
-  lijst.push(r);
-  bewaarReserveringen(lijst);
-  return r;
-}
-
-function aantalBezet(verblijfId, aankomst, vertrek) {
-  return haalReserveringen().filter(r =>
-    r.verblijf === verblijfId && r.aankomst < vertrek && r.vertrek > aankomst
-  ).length;
-}
-
-function beschikbaarheid(aankomst, vertrek) {
-  return VERBLIJVEN.map(v => {
-    const bezet = aantalBezet(v.id, aankomst, vertrek);
-    return { ...v, bezet, vrij: Math.max(0, v.aantal - bezet) };
-  });
-}
-
 function normaliseerKenteken(k) {
-  return String(k || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return String(k || "").toUpperCase().replace(/[ÄÖÜ]/g, c => ({ "Ä": "A", "Ö": "O", "Ü": "U" }[c])).replace(/[^A-Z0-9]/g, "");
 }
 
-function formatteerKenteken(k) {
+function formatteerKenteken(k, land = "NL") {
   const s = normaliseerKenteken(k);
+  if (land !== "NL") return s;
   const delen = s.match(/[A-Z]+|[0-9]+/g) || [];
   if (delen.length >= 3 || s.length !== 6) return delen.join("-");
   return s.match(/.{2}/g).join("-");
+}
+
+// Landen voor het kenteken (gelijk aan LANDCODES in src/kenteken/reserveringen.py)
+const KENTEKEN_LANDEN = [
+  ["NL", "Nederland"], ["B", "België"], ["D", "Duitsland"], ["F", "Frankrijk"], ["L", "Luxemburg"],
+  ["A", "Oostenrijk"], ["CH", "Zwitserland"], ["DK", "Denemarken"], ["GB", "Verenigd Koninkrijk"],
+  ["PL", "Polen"], ["CZ", "Tsjechië"], ["E", "Spanje"], ["I", "Italië"]
+];
+// Formaten per land (gelijk aan PATRONEN in src/kenteken/landcode.py)
+const KENTEKEN_PATRONEN = {
+  B: [/^[0-9][A-Z]{2,3}[0-9]{3}$/, /^[A-Z]{3}[0-9]{3}$/, /^[0-9]{3}[A-Z]{3}$/],
+  D: [/^(?=[A-Z0-9]{3,9}$)[A-Z]{2,5}[1-9][0-9]{0,3}[EH]?$/],
+  F: [/^[A-Z]{2}[0-9]{3}[A-Z]{2}$/, /^[0-9]{1,4}[A-Z]{1,3}[0-9]{2}$/]
+};
+const KENTEKEN_VOORBEELD = { NL: "AB-123-C", B: "1-ABC-123", D: "M-AB 1234", F: "AB-123-CD" };
+
+// Kentekenplaat voor in een tabel of op de toegangskaart. land = "" als het onbekend is.
+function kentekenHtml(k, land = "") {
+  if (!k) return `<span class="kentekenplaat leeg-plaat" data-land=""><span>verwijderd</span></span>`;
+  const tekst = land === "NL" || (!land && isGeldigKenteken(k)) ? formatteerKenteken(k) : normaliseerKenteken(k);
+  return `<span class="kentekenplaat" data-land="${escapeHtml(land)}"><span>${escapeHtml(tekst)}</span></span>`;
+}
+
+function isGeldigKentekenVoorLand(k, land) {
+  const s = normaliseerKenteken(k);
+  if (land === "NL") return isGeldigKenteken(s);
+  if (KENTEKEN_PATRONEN[land]) return KENTEKEN_PATRONEN[land].some(p => p.test(s));
+  return s.length >= 2 && s.length <= 10;
 }
 
 function isGeldigKenteken(k) {
@@ -169,31 +200,6 @@ function isGeldigKenteken(k) {
     /^[A-Z][0-9]{2}[A-Z]{3}$/,    /^[0-9]{3}[A-Z]{2}[0-9]$/
   ];
   return patronen.some(p => p.test(s));
-}
-
-function vulDemoData() {
-  if (localStorage.getItem(OPSLAG_KEY)) return;
-  const namen = [
-    ["Jan de Vries", "jan.devries@example.nl", "0612345678", "12-ABC-3", "tent", 3, 2, 7],
-    ["Fatima El Amrani", "fatima@example.nl", "0687654321", "XK-123-B", "safari", 5, 5, 4],
-    ["Pieter Bakker", "p.bakker@example.nl", "0645678912", "GH-44-KL", "tent", 2, 0, 3],
-    ["Sanne Jansen", "sanne.j@example.nl", "0623456789", "7-TXZ-45", "camper", 2, 10, 5],
-    ["Mehmet Yilmaz", "m.yilmaz@example.nl", "0634567891", "45-RT-88", "safari", 4, 1, 6],
-    ["Lisa Visser", "lisa.visser@example.nl", "0656789123", "S-123-PP", "tent", 3, 14, 2],
-    ["Kees Mulder", "kees@example.nl", "0678912345", "VB-27-NZ", "tent", 2, 0, 5]
-  ];
-  const lijst = namen.map(([naam, email, telefoon, kenteken, verblijf, personen, start, duur], i) => {
-    const basis = inSeizoen(vandaagISO()) ? vandaagISO() : eersteBoekbareDatum();
-    const aankomst = plusDagen(basis, start);
-    const vertrek = plusDagen(basis, start + duur);
-    const p = berekenPrijs(verblijf, aankomst, vertrek, personen);
-    return {
-      nummer: `GW-${new Date().getFullYear()}-${10001 + i}`,
-      naam, email, telefoon, kenteken, verblijf, personen, aankomst, vertrek,
-      opmerking: "", totaal: p.totaal, aangemaakt: new Date().toISOString()
-    };
-  });
-  bewaarReserveringen(lijst);
 }
 
 function renderLayout() {
@@ -284,5 +290,4 @@ function startReveal() {
   els.forEach(e => io.observe(e));
 }
 
-vulDemoData();
 document.addEventListener("DOMContentLoaded", () => { renderLayout(); startReveal(); });

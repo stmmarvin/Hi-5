@@ -71,7 +71,7 @@
     if (vertrekEl.value <= aankomstEl.value) vertrekEl.value = plusDagen(aankomstEl.value, 1);
   });
 
-  function toon() {
+  async function toon() {
     const aankomst = aankomstEl.value;
     const vertrek = vertrekEl.value;
     const personen = Number(personenEl.value);
@@ -84,13 +84,22 @@
     if (sf) { foutEl.textContent = sf; resultaatEl.innerHTML = ""; return; }
 
     const nachten = aantalNachten(aankomst, vertrek);
-    const lijst = beschikbaarheid(aankomst, vertrek);
-    const totaalVrij = lijst.reduce((s, v) => s + v.vrij, 0);
+    let b;
+    try {
+      b = await haalBeschikbaarheid(aankomst, vertrek);
+    } catch (fout) {
+      resultaatEl.innerHTML = `<div class="melding melding-fout">${escapeHtml(fout.message)}</div>`;
+      return;
+    }
+    // Ondertussen andere data gekozen? Dan dit antwoord niet meer tonen.
+    if (aankomst !== aankomstEl.value || vertrek !== vertrekEl.value) return;
+    const lijst = b.types;
+    const totaalVrij = b.vrij;
 
     resultaatEl.innerHTML = `
       <div class="resultaat-kop">
         <h2>${datumNL(aankomst)} <em>→</em> ${datumNL(vertrek)}</h2>
-        <span class="mono">${nachten} ${nachten === 1 ? "nacht" : "nachten"} · ${personen} pers. · ${totaalVrij} plekken vrij</span>
+        <span class="mono">${nachten} ${nachten === 1 ? "nacht" : "nachten"} · ${personen} pers. · ${totaalVrij} van ${b.totaal} plekken vrij</span>
       </div>
       <div>
         ${lijst.map(v => {

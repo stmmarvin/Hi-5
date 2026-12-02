@@ -26,21 +26,43 @@ Zelf ingevuld omdat de casus het niet noemt: de prijzen, het adres (Weideweg 12)
 | `admin.html` | 189310 – Overzicht voor Bert (inloggen, tabel, zoekbalk, kentekenoverzicht) |
 | `fotos.html` | Bronvermelding van de foto's |
 
+## Koppeling met de camera bij de slagboom
+
+```
+reserveren.html ──► database groeneweide (bezoekers + verblijven) ◄── camera: kenteken bekend en verblijf loopt?
+                                                                       │  ja  → SLAGBOOM OPEN + regel in camerareg
+admin.html ◄── reserveringen + camerareg + live meldingen van de camera ◄┘  nee → INTERCOM
+```
+
+- Een reservering op de website komt in de tabellen `bezoekers` (naam, kenteken, telefoon, e-mail) en `verblijven` (aankomst, vertrek). Daar kijkt de camera in. Van aankomst t/m de vertrekdag gaat de slagboom voor dat kenteken vanzelf open.
+- Beheer laat echte gegevens uit de database zien: alle verblijven, wanneer de auto binnenkwam (`camerareg`) en live of de camera aan staat en wat hij ziet (ook auto's die naar de intercom moesten; die worden niet opgeslagen).
+- Kentekens uit Nederland, België, Duitsland, Frankrijk en andere landen kunnen worden ingevoerd. Het formaat wordt per land gecontroleerd, op dezelfde manier als de camera dat doet.
+
 ## Starten
 
-Er is niets te installeren. Open `index.html` in de browser.
+Je hebt de database en de Python-omgeving nodig (zie `README Kenteken Herkenning.md`, stap 4, 6 en 14b).
 
-Inloggen bij Beheer: gebruikersnaam `bert`, wachtwoord `groeneweide`.
+1. Database starten (`docker compose --profile test up -d db`, of je eigen MySQL met de gegevens in `.env`).
+2. Website starten: dubbelklik op `website.bat` (Mac/Linux: `./website.sh`). De browser opent op **http://localhost:8000**.
+3. Camera starten in een tweede venster: `camera.bat`. Het beheer ziet dan meteen dat de camera aan staat.
+
+Inloggen bij Beheer: gebruikersnaam en wachtwoord uit `.env` (`BEHEER_GEBRUIKER`, `BEHEER_WACHTWOORD`). Staat daar niets, dan is het `bert` / `groeneweide`.
+
+Alleen `index.html` openen (zonder server) gaat ook, maar dan werken beschikbaarheid, reserveren en beheer niet.
 
 ## Techniek
 
 - HTML, CSS en JavaScript, zonder framework
-- Reserveringen worden opgeslagen in `localStorage` van de browser. Bij het eerste bezoek worden voorbeeldreserveringen aangemaakt.
-- Verblijven, prijzen en het seizoen staan bovenaan `js/app.js`
+- Server: `src/kenteken/website.py` (Python, alleen de standaardbibliotheek en PyMySQL). Database-queries in `src/kenteken/reserveringen.py`.
+- De server controleert alle invoer opnieuw en rekent de prijs zelf na.
+- Verblijven, prijzen en het seizoen staan bovenaan `js/app.js` en in `src/kenteken/reserveringen.py` (gelijk houden).
 - Foto's staan in `img/` en komen van Wikimedia Commons, onder vrije licenties (CC BY, CC BY-SA, CC0). Auteurs en licenties staan in `fotos.html` en `img/CREDITS.json`.
 
 ## Bekende beperkingen
 
-- Het inloggen gebeurt alleen in de browser. Dat is voor een demo, niet voor echt gebruik.
+- De database heeft geen kolommen voor verblijftype, aantal personen, prijs en opmerking. Die staan wel op de bevestiging, maar worden niet opgeslagen.
+- Beschikbaarheid telt daarom alle 60 plekken samen, niet per type verblijf.
+- `telefoon_nummer` is een getal (INT): de 0 vooraan valt weg (het beheer zet hem er weer voor) en lange buitenlandse nummers passen er niet in.
+- Het boekingsnummer is `GW-` + het bezoekernummer.
 - Er wordt geen echte bevestigingsmail verstuurd.
-- Reserveringen staan per browser opgeslagen en niet op een centrale server.
+- De server draait standaard alleen op deze computer (`127.0.0.1`).

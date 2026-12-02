@@ -19,7 +19,11 @@
 <script src="js/app.js"></script>
 <script>
   const nummer = new URLSearchParams(location.search).get("nummer");
-  const r = haalReserveringen().find(x => x.nummer === nummer);
+  let r = null;
+  try {
+    const laatste = JSON.parse(sessionStorage.getItem(BOEKING_KEY));
+    if (laatste && laatste.nummer === nummer) r = laatste;
+  } catch {}
   const box = document.getElementById("inhoud");
 
   if (!r) {
@@ -27,7 +31,7 @@
       <div class="ticket-intro">
         <span class="mono">Oeps</span>
         <h1>Reservering <em>niet gevonden.</em></h1>
-        <p>We konden geen reservering met dit nummer vinden.</p>
+        <p>Deze pagina toont alleen een reservering die je net in deze browser hebt gemaakt. Je reservering is wel bewaard: neem contact op met de receptie als je je gegevens wilt zien.</p>
       </div>
       <div class="ticket-acties"><a href="reserveren.html" class="btn btn-lime">Nieuwe reservering <span class="pijl">→</span></a></div>`;
   } else {
@@ -60,7 +64,7 @@
             <div><span class="mono">Nachten / personen</span><strong class="groot">${p.nachten} / ${r.personen}</strong></div>
             <div><span class="mono">Naam</span><strong>${escapeHtml(r.naam)}</strong></div>
             <div><span class="mono">Telefoon</span><strong>${escapeHtml(r.telefoon)}</strong></div>
-            <div><span class="mono">Kenteken</span><span class="kentekenplaat"><span>${escapeHtml(r.kenteken)}</span></span></div>
+            <div><span class="mono">Kenteken · slagboom gaat vanzelf open</span>${kentekenHtml(r.kenteken, r.landcode)}</div>
             ${r.opmerking ? `<div style="grid-column:1/-1"><span class="mono">Opmerking</span><strong style="font-weight:400;white-space:pre-wrap">${escapeHtml(r.opmerking)}</strong></div>` : ""}
           </div>
         </div>
