@@ -18,6 +18,7 @@ RUN pip install --no-cache-dir torch torchvision --index-url https://download.py
     && pip install --no-cache-dir -r requirements.txt
 
 COPY src/ src/
+COPY website/ website/
 COPY tests/ tests/
 COPY pytest.ini train.py evaluate.py ./
 

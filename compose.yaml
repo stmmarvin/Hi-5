@@ -36,18 +36,29 @@ services:
     restart: unless-stopped
     command: ["python", "-m", "kenteken.opruimen", "--elk-uur"]
 
-  # Overzichtsportaal voor de beheerder: http://localhost:8080 (alleen deze computer).
-  overzicht:
+  # Website met reserveren en beheer: http://localhost:8000 (alleen deze computer).
+  website:
     <<: *app
     restart: unless-stopped
-    command: ["python", "-m", "kenteken.overzicht", "--host", "0.0.0.0", "--geen-browser"]
+    environment:
+      DB_HOST: ${DB_HOST:-db}
+      DB_PORT: ${DB_PORT:-3306}
+      DB_NAME: ${DB_NAME:-groeneweide}
+      DB_USER: ${DB_USER:-kenteken}
+      DB_PASSWORD: ${DB_PASSWORD:-}
+      BEHEER_GEBRUIKER: ${BEHEER_GEBRUIKER:-bert}
+      BEHEER_WACHTWOORD: ${BEHEER_WACHTWOORD:-groeneweide}
+      TZ: ${TZ:-Europe/Amsterdam}
+    # Mo's website ongewijzigd; website_docker laat ook de camera op deze pc melden.
+    command: ["python", "-m", "kenteken.website_docker"]
     ports:
-      - "127.0.0.1:${OVERZICHT_POORT:-8080}:8080"
+      - "127.0.0.1:${WEBSITE_POORT:-8000}:8000"
 
   # Alleen voor testen: MySQL met de tabellen van groeneweide.
   db:
     image: mysql:8.0
     profiles: ["test"]
+    restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root-test}
       MYSQL_DATABASE: ${DB_NAME:-groeneweide}

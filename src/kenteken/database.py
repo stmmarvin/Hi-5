@@ -39,6 +39,7 @@ def verbinding():
         password=config.DB_PASSWORD,
         database=config.DB_NAME,
         charset="utf8mb4",
+        connect_timeout=3,  # database weg: snel naar de intercom
         autocommit=False,
         cursorclass=pymysql.cursors.DictCursor,
     )
@@ -130,54 +131,6 @@ def wijzig_kenteken(conn, bezoeker_id: int, kenteken: str, landcode: str, vandaa
             )
 
         cur.execute("UPDATE bezoekers SET kenteken = %s WHERE bezoeker_id = %s", (k, bezoeker_id))
-
-
-# --- Overzichtsportaal (alleen lezen) -----------------------------------------
-
-_CAMERAREG_NORM = "REGEXP_REPLACE(UPPER(c.kenteken), '[^A-Z0-9]', '')"
-
-
-def overzicht(conn, dag: date) -> dict:
-    """Gegevens voor het portaal voor één dag. Leest alleen, schrijft niets.
-
-    aanwezig: verblijf loopt op `dag` en de auto is tijdens het verblijf
-              minstens één keer binnengekomen (camerareg 'A').
-    verwacht: verblijf loopt op `dag`, maar de auto is nog niet binnengekomen.
-    passages: alle camerareg-regels van `dag`, met de naam van de gast.
-    Er is geen uitgangscamera: of iemand het terrein weer verlaten heeft is onbekend.
-    """
-    with conn.cursor() as cur:
-        cur.execute(
-            f"SELECT b.bezoeker_id, b.naam, {_KENTEKEN_NORM} AS kenteken, "
-            "v.aankomstdatum, v.vertrekdatum, "
-            "MIN(c.tijdstip) AS eerste_aankomst, MAX(c.tijdstip) AS laatste_passage, "
-            "COUNT(c.camerareg_id) AS passages "
-            "FROM bezoekers b JOIN verblijven v ON v.bezoeker_id = b.bezoeker_id "
-            "LEFT JOIN camerareg c ON c.gebeurtenis = 'A' AND c.kenteken IS NOT NULL "
-            f"  AND {_CAMERAREG_NORM} = {_KENTEKEN_NORM} "
-            "  AND c.tijdstip >= v.aankomstdatum AND c.tijdstip < %s + INTERVAL 1 DAY "
-            "WHERE v.aankomstdatum <= %s AND v.vertrekdatum >= %s AND b.kenteken IS NOT NULL "
-            "GROUP BY b.bezoeker_id, b.naam, b.kenteken, v.aankomstdatum, v.vertrekdatum "
-            "ORDER BY b.naam",
-            (dag, dag, dag),
-        )
-        verblijven = cur.fetchall()
-        cur.execute(
-            "SELECT c.tijdstip, c.kenteken, c.gebeurtenis, b.naam, b.bezoeker_id "
-            "FROM camerareg c "
-            "LEFT JOIN (bezoekers b JOIN verblijven v ON v.bezoeker_id = b.bezoeker_id) "
-            f"  ON {_KENTEKEN_NORM} = {_CAMERAREG_NORM} "
-            "  AND DATE(c.tijdstip) BETWEEN v.aankomstdatum AND v.vertrekdatum "
-            "WHERE c.tijdstip >= %s AND c.tijdstip < %s + INTERVAL 1 DAY "
-            "ORDER BY c.tijdstip DESC",
-            (dag, dag),
-        )
-        passages = cur.fetchall()
-    return {
-        "aanwezig": [v for v in verblijven if v["passages"]],
-        "verwacht": [v for v in verblijven if not v["passages"]],
-        "passages": passages,
-    }
 
 
 # --- AVG ----------------------------------------------------------------------
