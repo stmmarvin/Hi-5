@@ -516,6 +516,8 @@ section { padding: 7rem 0; }
   box-shadow: none;
   width: auto;
 }
+.plaat { transition: background .2s; }
+.plaat[data-land]:not([data-land="NL"]):not([data-land="L"]) { background: #fff; }
 .veld .plaat label.eu { margin: 0; letter-spacing: 0; text-transform: none; }
 .veld .plaat .eu select:focus { background: transparent; box-shadow: none; }
 .plaat .eu select:focus-visible { outline: 2px solid #f6c600; outline-offset: 1px; }
@@ -702,7 +704,7 @@ section { padding: 7rem 0; }
 .kentekenplaat::before { content: "NL"; background: #1d3f9a; color: #fff; font: 700 .6rem var(--sans); padding: .15rem .3rem; display: flex; align-items: flex-end; }
 .kentekenplaat span { padding: .12rem .55rem; }
 .kentekenplaat[data-land]::before { content: attr(data-land); min-width: 1.1rem; justify-content: center; }
-.kentekenplaat[data-land]:not([data-land="NL"]) { background: #fff; }
+.kentekenplaat[data-land]:not([data-land="NL"]):not([data-land="L"]) { background: #fff; }
 .kentekenplaat.leeg-plaat { background: #e8e2d6; color: var(--grijs); font-style: italic; letter-spacing: 0; }
 .ticket-acties { display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; margin-top: 2rem; }
 @media (max-width: 760px) {

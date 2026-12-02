@@ -8,8 +8,12 @@ const VERBLIJVEN = [
     omschrijving: "Ingerichte tent op een houten vlonder, met bedden en keukentje. Op het rustige achterste veld." }
 ];
 
+// Seizoen: false = het hele jaar boeken (nu, om te testen). true = alleen 1 april t/m 31 oktober.
+// Gelijk houden met ALLEEN_IN_SEIZOEN in src/kenteken/reserveringen.py.
+const ALLEEN_IN_SEIZOEN = false;
 const SEIZOEN_TEKST = "1 april t/m 31 oktober";
 function inSeizoen(iso) {
+  if (!ALLEEN_IN_SEIZOEN) return true;
   const maand = Number(iso.slice(5, 7));
   return maand >= 4 && maand <= 10;
 }
@@ -178,7 +182,8 @@ const KENTEKEN_VOORBEELD = { NL: "AB-123-C", B: "1-ABC-123", D: "M-AB 1234", F: 
 // Kentekenplaat voor in een tabel of op de toegangskaart. land = "" als het onbekend is.
 function kentekenHtml(k, land = "") {
   if (!k) return `<span class="kentekenplaat leeg-plaat" data-land=""><span>verwijderd</span></span>`;
-  const tekst = land === "NL" || (!land && isGeldigKenteken(k)) ? formatteerKenteken(k) : normaliseerKenteken(k);
+  if (!land && isGeldigKenteken(k)) land = "NL"; // land onbekend: Nederlands formaat -> NL
+  const tekst = land === "NL" ? formatteerKenteken(k) : normaliseerKenteken(k);
   return `<span class="kentekenplaat" data-land="${escapeHtml(land)}"><span>${escapeHtml(tekst)}</span></span>`;
 }
 

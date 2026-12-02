@@ -3,6 +3,7 @@ from decimal import Decimal
 
 import pytest
 
+from kenteken import reserveringen
 from kenteken.reserveringen import (
     Ongeldig, bereken_prijs, boekingsnummer, controleer, telefoon_naar_db, telefoon_uit_db,
 )
@@ -41,7 +42,6 @@ def test_buitenlands_kenteken_met_land():
     ("naam", "R2-D2"),
     ("verblijf", "kasteel"),
     ("personen", 9),
-    ("aankomst", "2027-02-01"),               # buiten seizoen
     ("vertrek", "2027-04-30"),                # voor aankomst
     ("vertrek", "2027-11-02"),                # te lang en buiten seizoen
 ])
@@ -49,6 +49,23 @@ def test_foute_invoer_geeft_fout_bij_het_juiste_veld(veld, waarde):
     with pytest.raises(Ongeldig) as fout:
         controleer(_invoer(**{veld: waarde}), VANDAAG)
     assert veld in fout.value.velden
+
+
+def test_seizoen_uit_dan_hele_jaar_boeken(monkeypatch):
+    monkeypatch.setattr(reserveringen, "ALLEEN_IN_SEIZOEN", False)
+    r = controleer(_invoer(aankomst="2026-12-02", vertrek="2026-12-05"), date(2026, 12, 2))
+    assert r.aankomst == date(2026, 12, 2)
+
+
+def test_seizoen_aan_dan_alleen_april_tot_en_met_oktober(monkeypatch):
+    monkeypatch.setattr(reserveringen, "ALLEEN_IN_SEIZOEN", True)
+    with pytest.raises(Ongeldig) as fout:
+        controleer(_invoer(aankomst="2027-02-01", vertrek="2027-02-03"), VANDAAG)
+    assert "aankomst" in fout.value.velden
+    with pytest.raises(Ongeldig) as fout:
+        controleer(_invoer(aankomst="2027-10-30", vertrek="2027-11-03"), VANDAAG)
+    assert "seizoen" in fout.value.velden["vertrek"]
+    assert controleer(_invoer(), VANDAAG).aankomst == date(2027, 5, 1)
 
 
 def test_kenteken_past_niet_bij_gekozen_land():

@@ -187,10 +187,18 @@
 
   el("landcode").innerHTML = KENTEKEN_LANDEN
     .map(([code, naam]) => `<option value="${code}" title="${naam}">${code}</option>`).join("");
+  // Plaat krijgt de kleur van het land (NL geel, de meeste andere landen wit)
+  function werkPlaatBij() {
+    const land = el("landcode").value;
+    el("kenteken").closest(".plaat").dataset.land = land;
+    el("kenteken").placeholder = KENTEKEN_VOORBEELD[land] || "Kenteken";
+  }
   el("landcode").addEventListener("change", () => {
-    el("kenteken").placeholder = KENTEKEN_VOORBEELD[el("landcode").value] || "";
+    werkPlaatBij();
     if (el("kenteken").value) controleer("kenteken");
+    el("kenteken").focus();
   });
+  werkPlaatBij();
 
   function controleer(id) {
     const fout = controles[id](el(id).value);
