@@ -48,6 +48,8 @@ models/*
 runs/
 data/images/
 data/labels/
+data/emergency_vehicles/images/
+data/emergency_vehicles/labels/
 *.pt
 # Testfoto's bevatten kentekens (AVG): niet in git
 testfotos/*

@@ -1,0 +1,12 @@
+# Independent YOLO dataset for emergency-vehicle detection.
+# Store train/val/test images and YOLO-format labels under data/emergency_vehicles/.
+path: data/emergency_vehicles
+train: images/train
+val: images/val
+test: images/test
+
+names:
+  0: ambulance
+  1: politie
+  2: brandweer
+  3: voertuig

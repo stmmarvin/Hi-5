@@ -641,3 +641,33 @@ tests/                       unit-tests
 - PaddleOCR: https://github.com/PaddlePaddle/PaddleOCR
 - Roboflow Universe: https://universe.roboflow.com
 - AVG artikel 5: https://gdpr-info.eu/art-5-gdpr/
+
+## Independent emergency-vehicle AI
+
+The emergency-vehicle detector is a separate YOLO model. It does not import the
+plate-recognition pipeline or load `models/best.pt`; its weights are stored as
+`models/emergency_vehicle_best.pt`. The two systems are intentionally not
+combined until this detector has been trained and validated on its own.
+
+The emergency dataset uses four mutually exclusive YOLO classes:
+`ambulance`, `politie`, `brandweer`, and `voertuig` (ordinary, non-emergency
+vehicles). Put images and YOLO-format labels in separate `train`, `val`, and
+held-out `test` splits under `data/emergency_vehicles/`. Class IDs in every
+label must match the order in `data/emergency_vehicles.yaml`.
+
+Train from the separate YOLO base weights and dataset:
+```bash
+python train_emergency_vehicle.py --data data/emergency_vehicles.yaml --epochs 100 --device 0
+```
+
+Evaluate the independently trained weights on the held-out test split:
+```bash
+python evaluate_emergency_vehicle.py --split test
+```
+The metrics and per-class mAP report are saved under
+`rapporten/emergency_vehicle/`. For live camera testing, start only this model:
+```bash
+python -m emergency_vehicle.camera --camera 0
+```
+It reuses the project's camera capture component, but neither the plate model
+nor the plate OCR, database, or camera decision pipeline is started.
