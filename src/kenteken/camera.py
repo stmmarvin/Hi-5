@@ -7,24 +7,30 @@ niet bij de webcam). De database mag wel in Docker draaien.
     python -m kenteken.camera --camera 0         camera 0 gebruiken
     python -m kenteken.camera --camera rtsp://gebruiker:wachtwoord@192.168.1.20/stream
 
+Beeld en AI lopen los van elkaar: het beeld blijft soepel, ook op een trage
+computer. De AI neemt steeds het nieuwste beeld.
+
 Stoppen: druk op Q (of Esc) in het camerabeeld.
 """
 from __future__ import annotations
 
 import argparse
-import os
+import statistics
 import sys
+import threading
 import time
+from collections import deque
 from datetime import date, datetime
 
-os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")  # geen ruis bij het zoeken naar camera's
+from kenteken import videobron  # vóór cv2: zet de camera-instellingen
 
 import cv2  # noqa: E402
 
-from kenteken import config
+from kenteken import config, live
+from kenteken.ai_proces import AiProces
 from kenteken.beslissing import Besluit, Resultaat, beslis
 from kenteken.database import log_camerareg, verbinding, zoek_reserveringen
-from kenteken.pipeline import Lezing, laad_modellen, lees_kenteken
+from kenteken.pipeline import Lezing
 from kenteken.stemmen import Stemmer
 
 VENSTER = "Slagboom - kentekenherkenning (Q = stoppen)"
@@ -33,28 +39,17 @@ GROEN, ROOD, GEEL, GRIJS, WIT = (0, 160, 0), (0, 0, 210), (0, 190, 255), (90, 90
 TOON_RESULTAAT_S = 5          # hoe lang OPEN/INTERCOM in beeld blijft
 ZELFDE_KENTEKEN_NEGEREN_S = 30  # zelfde auto niet meteen opnieuw verwerken
 GEEN_KENTEKEN_RESET_S = 1.0   # auto weg -> opnieuw beginnen
+MAX_LEESTIJD_S = 10.0         # trage computer: nooit langer proberen dan dit
+TOON_BREEDTE = 1280           # groter beeld verkleind tonen (de AI krijgt het volle beeld)
 
 
-def _open(bron: str) -> cv2.VideoCapture:
-    if bron.isdigit():
-        index = int(bron)
-        cap = cv2.VideoCapture(index, cv2.CAP_DSHOW) if sys.platform == "win32" else cv2.VideoCapture(index)
-    else:
-        cap = cv2.VideoCapture(bron)
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-    return cap
-
-
-def lijst_cameras(max_index: int = 6) -> list[tuple[int, int, int]]:
+def lijst_cameras(max_index: int = 6) -> list[tuple[int, videobron.Meting]]:
     gevonden = []
     for i in range(max_index):
-        cap = _open(str(i))
-        if cap.isOpened():
-            ok, frame = cap.read()
-            if ok and frame is not None:
-                gevonden.append((i, frame.shape[1], frame.shape[0]))
-        cap.release()
+        cap, meting, _ = videobron.open_bron(str(i))
+        if cap is not None:
+            cap.release()
+            gevonden.append((i, meting))
     return gevonden
 
 
@@ -82,105 +77,244 @@ def _beslis_en_log(lezing: Lezing, vandaag: date, loggen: bool) -> Besluit:
     return besluit
 
 
+class Herkenner:
+    """Verwerkt beelden tot een besluit. Los van het tonen, zodat het beeld soepel blijft."""
+
+    def __init__(self, lees, bron_naam: str, stemmen: int, dag: date | None, loggen: bool):
+        self.lees = lees  # functie: beeld -> Lezing
+        self.bron_naam = bron_naam
+        self.dag = dag
+        self.loggen = loggen
+        self.stemmer = Stemmer(nodig=stemmen)
+        self.resultaat: tuple[str, tuple, float] | None = None  # (tekst, kleur, tonen tot)
+        self.lezing: Lezing | None = None  # laatste lezing, om te tekenen
+        self.eerste_detectie: float | None = None
+        self.leestijden: deque[float] = deque(maxlen=10)
+        self._laatst_gezien = 0.0
+        self._recent: dict = {}  # (kenteken, land) -> tijdstip verwerkt
+
+    def max_tijd(self) -> float:
+        """Normaal 3 s. Op een trage computer passen de nodige lezingen daar niet in;
+        dan langer proberen in plaats van altijd naar de intercom."""
+        if not self.leestijden:
+            return config.MAX_VERWERKINGSTIJD_S
+        nodig = (self.stemmer.nodig + 1) * statistics.median(self.leestijden)
+        return min(MAX_LEESTIJD_S, max(config.MAX_VERWERKINGSTIJD_S, nodig))
+
+    def begin_opnieuw(self) -> None:
+        self.stemmer.reset()
+        self.eerste_detectie = None
+        self.lezing = None
+
+    def _klaar(self) -> None:
+        self.stemmer.reset()
+        self.eerste_detectie = None
+
+    def _toon(self, tekst: str, kleur) -> None:
+        self.resultaat = (tekst, kleur, time.monotonic() + TOON_RESULTAAT_S)
+
+    def _intercom(self, reden: str) -> None:
+        self._toon(f"INTERCOM - {reden}", ROOD)
+        print(f"[{datetime.now():%H:%M:%S}] {reden} -> INTERCOM", flush=True)
+        live.meld({"soort": "besluit", "bron": self.bron_naam, "resultaat": "INTERCOM", "reden": reden})
+        self._klaar()
+
+    def verwerk(self, frame, tijd: float) -> None:
+        begin = time.monotonic()
+        lezing = self.lees(frame)
+        self.lezing = lezing if lezing.gevonden else None
+        if not lezing.gevonden:
+            if tijd - self._laatst_gezien > GEEN_KENTEKEN_RESET_S:
+                self.begin_opnieuw()
+            return
+        self.leestijden.append(time.monotonic() - begin)
+        self._laatst_gezien = tijd
+        if self.eerste_detectie is None:
+            self.eerste_detectie = tijd
+        beste = lezing.kandidaten[0] if lezing.kandidaten else None
+        zeker = beste is not None and lezing.betrouwbaarheid >= config.MIN_BETROUWBAARHEID
+        sleutel = (beste.kenteken, beste.landcode) if zeker else None
+        akkoord = self.stemmer.voeg_toe(sleutel)
+        if akkoord != sleutel:
+            akkoord = None  # dit beeld zegt iets anders: wacht op een beeld dat klopt
+
+        if akkoord and tijd - self._recent.get(akkoord, float("-inf")) > ZELFDE_KENTEKEN_NEGEREN_S:
+            self._besluit(lezing, akkoord, tijd)
+        elif akkoord:
+            self._klaar()  # zelfde auto staat er nog: niet opnieuw verwerken
+        elif time.monotonic() - self.eerste_detectie > self.max_tijd():
+            self._intercom("kenteken niet herkend")
+
+    def _besluit(self, lezing: Lezing, akkoord: tuple, tijd: float) -> None:
+        try:
+            besluit = _beslis_en_log(lezing, self.dag or date.today(), self.loggen)
+        except Exception as e:  # noqa: BLE001 - bij twijfel blijft de slagboom dicht
+            print(f"Databasefout: {e}", file=sys.stderr)
+            self._intercom("database niet bereikbaar")
+            return
+        verstreken = time.monotonic() - (self.eerste_detectie or tijd)
+        self._recent[akkoord] = tijd
+        kenteken = f"{akkoord[0]} ({akkoord[1]})"
+        if besluit.resultaat is Resultaat.OPEN:
+            self._toon(f"SLAGBOOM OPEN - {kenteken}", GROEN)
+        else:
+            self._toon(f"INTERCOM - {kenteken}: {besluit.reden}", ROOD)
+        print(f"[{datetime.now():%H:%M:%S}] {kenteken} -> {besluit.resultaat.value} "
+              f"({besluit.reden}) in {verstreken:.2f} s", flush=True)
+        if verstreken > config.MAX_VERWERKINGSTIJD_S:
+            print(f"  Let op: langer dan {config.MAX_VERWERKINGSTIJD_S:.0f} s. Deze computer is traag; "
+                  "sluit andere programma's.", flush=True)
+        live.meld({
+            "soort": "besluit", "bron": self.bron_naam,
+            "resultaat": besluit.resultaat.value, "reden": besluit.reden,
+            "kenteken": akkoord[0], "land": akkoord[1],
+            "naam": besluit.reservering.naam
+            if besluit.resultaat is Resultaat.OPEN and besluit.reservering else "",
+        })
+        self._klaar()
+
+    def lus(self, bron, stop: threading.Event) -> None:
+        """Draait in een eigen thread: steeds het nieuwste beeld, nooit twee keer hetzelfde."""
+        vorige = 0
+        while not stop.is_set():
+            nummer, frame, tijd = bron.nieuwste()
+            vers = bron.vers()
+            r = self.resultaat
+            tonen = r is not None and time.monotonic() < r[2]
+            if not vers or tonen:
+                self.begin_opnieuw()
+            if not vers or tonen or frame is None or nummer == vorige:
+                stop.wait(0.01)
+                continue
+            vorige = nummer
+            try:
+                self.verwerk(frame, tijd)
+            except Exception as e:  # noqa: BLE001 - één mislukt beeld stopt de camera niet
+                print(f"Fout bij herkennen: {e}", file=sys.stderr)
+                self.begin_opnieuw()
+                stop.wait(0.5)
+
+
+def _teken(frame, herkenner: Herkenner, vers: bool, fps: float):
+    beeld = frame.copy()
+    lezing, r, bezig = herkenner.lezing, herkenner.resultaat, herkenner.eerste_detectie is not None
+    if vers and lezing is not None:
+        _teken_lezing(beeld, lezing)
+    if beeld.shape[1] > TOON_BREEDTE:
+        hoogte = round(beeld.shape[0] * TOON_BREEDTE / beeld.shape[1])
+        beeld = cv2.resize(beeld, (TOON_BREEDTE, hoogte), interpolation=cv2.INTER_AREA)
+    if not vers:
+        _balk(beeld, "GEEN BEELD - opnieuw verbinden...", ROOD)
+    elif r is not None and time.monotonic() < r[2]:
+        _balk(beeld, r[0], r[1])
+    elif bezig:
+        _balk(beeld, "Kenteken lezen...", GEEL)
+    else:
+        _balk(beeld, "Wachten op auto...", GRIJS)
+    cv2.putText(beeld, f"{fps:.0f} beelden/s", (15, beeld.shape[0] - 15),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.6, WIT, 1, cv2.LINE_AA)
+    return beeld
+
+
+def _geen_camera(bron: str) -> None:
+    naam = f"Camera '{bron}'" if bron.isdigit() else "De IP-camera"  # het adres bevat een wachtwoord
+    print(f"{naam} kan niet geopend worden. Controleer:\n"
+          "  1. Is de camera open in een ander programma (Teams, Zoom, tweede camera-venster)? Sluit dat.\n"
+          "  2. Mag deze app de camera gebruiken? (Windows/Mac: Instellingen > Privacy > Camera)\n"
+          "  3. Is het nummer goed? Kijk met --lijst.", file=sys.stderr)
+
+
+def _toon_lijst() -> int:
+    print("Camera's zoeken (kan een halve minuut duren)...", flush=True)
+    cameras = lijst_cameras()
+    if not cameras:
+        print("Geen camera's gevonden.")
+        return 1
+    for i, m in cameras:
+        standaard = "  <- standaard (CAMERA in .env)" if str(i) == config.CAMERA else ""
+        zwart = "  ZWART BEELD (bezet of afgedekt?)" if m.zwart else ""
+        print(f"Camera {i}: {m.breedte}x{m.hoogte}, {m.fps:.0f} beelden/s{zwart}{standaard}")
+    print("\nUitproberen:  python -m kenteken.camera --camera <nummer>")
+    print("Vast instellen: zet in .env de regel CAMERA=<nummer>")
+    return 0
+
+
+def _toon_beeld(bron, herkenner: Herkenner, hartslag) -> None:
+    """Toont het beeld tot Q, Esc of het kruisje."""
+    vorige, tijden = -1, deque(maxlen=30)
+    getekend, getoond = 0.0, False
+    while True:
+        nummer, frame, _ = bron.nieuwste()
+        vers, nu = bron.vers(), time.monotonic()
+        if vers:
+            hartslag.tik()
+        if frame is not None and (nummer != vorige or nu - getekend > 0.2):
+            if nummer != vorige:
+                tijden.append(nu)
+                vorige = nummer
+            fps = (len(tijden) - 1) / (tijden[-1] - tijden[0]) if len(tijden) > 1 else 0.0
+            cv2.imshow(VENSTER, _teken(frame, herkenner, vers, fps))
+            getekend, getoond = nu, True
+        if getoond:
+            toets = cv2.waitKey(10) & 0xFF
+            if toets in (ord("q"), ord("Q"), 27) or cv2.getWindowProperty(VENSTER, cv2.WND_PROP_VISIBLE) < 1:
+                return
+        else:
+            time.sleep(0.01)
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Live kentekenherkenning met een camera.")
     p.add_argument("--camera", default=config.CAMERA,
-                   help=f"cameranummer (0, 1, 2 ...) of adres (rtsp://...). Standaard uit .env: {config.CAMERA}")
+                   help="cameranummer (0, 1, 2 ...) of adres (rtsp://...). Standaard: CAMERA uit .env")
     p.add_argument("--lijst", action="store_true", help="toon welke camera's er zijn")
     p.add_argument("--stemmen", type=int, default=3, help="hoe vaak dezelfde lezing nodig is (standaard 3)")
     p.add_argument("--datum", type=date.fromisoformat, default=None, help="simuleer een andere datum")
     p.add_argument("--niet-loggen", action="store_true", help="niet opslaan in camerareg")
     args = p.parse_args(argv)
-
     if args.lijst:
-        cameras = lijst_cameras()
-        if not cameras:
-            print("Geen camera's gevonden.")
-            return 1
-        for i, w, h in cameras:
-            standaard = "  <- standaard (CAMERA in .env)" if str(i) == config.CAMERA else ""
-            print(f"Camera {i}: {w}x{h}{standaard}")
-        print("\nUitproberen:  python -m kenteken.camera --camera <nummer>")
-        print("Vast instellen: zet in .env de regel CAMERA=<nummer>")
-        return 0
+        return _toon_lijst()
 
-    cap = _open(args.camera)
-    if not cap.isOpened():
-        print(f"Camera '{args.camera}' kan niet geopend worden. Kijk welke er zijn met --lijst.", file=sys.stderr)
+    camera = args.camera.strip()
+    print("Camera openen...", flush=True)
+    bron, meting = videobron.Videobron.van(camera)
+    if bron is None:
+        _geen_camera(camera)
         return 2
+    print(f"Camera: {meting.breedte}x{meting.hoogte}, {meting.fps:.0f} beelden/s", flush=True)
+    if meting.zwart:
+        print("Let op: het beeld is ZWART. Meestal gebruikt een ander programma de camera "
+              "(Teams, Zoom, tweede camera-venster) of zit het klepje dicht.", file=sys.stderr)
+    elif meting.fps < videobron.MIN_FPS:
+        print("Let op: de camera geeft weinig beelden. Meer licht of een andere USB-poort helpt vaak.",
+              file=sys.stderr)
 
-    print("Modellen laden (eerste keer kan even duren)...")
-    laad_modellen()
-    print("Camera draait. Houd een kenteken voor de camera. Stoppen: Q in het camerabeeld.")
-
-    stemmer = Stemmer(nodig=args.stemmen)
-    eerste_detectie: float | None = None
-    laatst_gezien = 0.0
-    resultaat: tuple[str, tuple, float] | None = None  # (tekst, kleur, tonen tot)
-    recent: dict = {}  # (kenteken, land) -> tijdstip verwerkt
-
+    # Geen camera-adres meesturen: bij een IP-camera staat daar het wachtwoord in.
+    naam = f"camera {camera}" if camera.isdigit() else "IP-camera"
+    hartslag = live.Hartslag(naam)
+    ai = AiProces()
+    herkenner = Herkenner(ai.lees, naam, args.stemmen, args.datum, not args.niet_loggen)
+    stop = threading.Event()
+    werker = threading.Thread(target=herkenner.lus, args=(bron, stop), daemon=True)
     try:
-        while True:
-            ok, frame = cap.read()
-            if not ok or frame is None:
-                print("Geen beeld meer van de camera.", file=sys.stderr)
-                break
-            nu = time.monotonic()
-            bezig_met_tonen = resultaat is not None and nu < resultaat[2]
-
-            if not bezig_met_tonen:
-                lezing = lees_kenteken(frame)
-                _teken_lezing(frame, lezing)
-                if lezing.gevonden:
-                    laatst_gezien = nu
-                    eerste_detectie = eerste_detectie or nu
-                    beste = lezing.kandidaten[0] if lezing.kandidaten else None
-                    zeker = beste is not None and lezing.betrouwbaarheid >= config.MIN_BETROUWBAARHEID
-                    akkoord = stemmer.voeg_toe((beste.kenteken, beste.landcode) if zeker else None)
-                    verstreken = time.monotonic() - eerste_detectie
-
-                    if akkoord and nu - recent.get(akkoord, float("-inf")) > ZELFDE_KENTEKEN_NEGEREN_S:
-                        besluit = _beslis_en_log(lezing, args.datum or date.today(), not args.niet_loggen)
-                        verstreken = time.monotonic() - eerste_detectie
-                        recent[akkoord] = nu
-                        kenteken = f"{akkoord[0]} ({akkoord[1]})"
-                        if besluit.resultaat is Resultaat.OPEN:
-                            resultaat = (f"SLAGBOOM OPEN - {kenteken}", GROEN, nu + TOON_RESULTAAT_S)
-                        else:
-                            resultaat = (f"INTERCOM - {kenteken}: {besluit.reden}", ROOD, nu + TOON_RESULTAAT_S)
-                        print(f"[{datetime.now():%H:%M:%S}] {kenteken} -> {besluit.resultaat.value} "
-                              f"({besluit.reden}) in {verstreken:.2f} s")
-                        stemmer.reset()
-                        eerste_detectie = None
-                    elif akkoord:
-                        stemmer.reset()  # zelfde auto staat er nog: niet opnieuw verwerken
-                        eerste_detectie = None
-                    elif verstreken > config.MAX_VERWERKINGSTIJD_S:
-                        resultaat = ("INTERCOM - kenteken niet herkend binnen 3 s", ROOD, nu + TOON_RESULTAAT_S)
-                        print(f"[{datetime.now():%H:%M:%S}] niet herkend binnen "
-                              f"{config.MAX_VERWERKINGSTIJD_S:.0f} s -> INTERCOM")
-                        stemmer.reset()
-                        eerste_detectie = None
-                elif nu - laatst_gezien > GEEN_KENTEKEN_RESET_S:
-                    stemmer.reset()
-                    eerste_detectie = None
-
-            if resultaat is not None and time.monotonic() < resultaat[2]:
-                _balk(frame, resultaat[0], resultaat[1])
-            elif eerste_detectie is not None:
-                _balk(frame, "Kenteken lezen...", GEEL)
-            else:
-                _balk(frame, "Wachten op auto...", GRIJS)
-
-            cv2.imshow(VENSTER, frame)
-            toets = cv2.waitKey(1) & 0xFF
-            if toets in (ord("q"), ord("Q"), 27):
-                break
-            if cv2.getWindowProperty(VENSTER, cv2.WND_PROP_VISIBLE) < 1:
-                break
+        print("Modellen laden (eerste keer kan even duren)...", flush=True)
+        ai.wacht_tot_klaar()
+        print("Camera draait. Houd een kenteken voor de camera. Stoppen: Q in het camerabeeld.", flush=True)
+        werker.start()
+        _toon_beeld(bron, herkenner, hartslag)
+    except KeyboardInterrupt:
+        pass
+    except RuntimeError as e:
+        print(f"AI starten mislukt: {e}", file=sys.stderr)
+        return 3
     finally:
-        cap.release()
+        stop.set()
+        if werker.is_alive():
+            werker.join(timeout=2)
+        ai.sluit()
+        bron.sluit()
         cv2.destroyAllWindows()
+        live.meld({"soort": "uit"}, wacht=True)
     return 0
 
 

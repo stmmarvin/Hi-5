@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Reserveren · Camping De Groene Weide</title>
+  <title>Reserveren · Boerencamping De Groene Weide</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..600&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
@@ -76,8 +76,8 @@
         </div>
         <div class="veld">
           <label for="kenteken">Kenteken auto *</label>
-          <div class="plaat"><span class="eu">NL</span><input type="text" id="kenteken" name="kenteken" placeholder="AB-123-C" maxlength="8" autocomplete="off" required></div>
-          <span class="hint" style="margin-top:.4rem">De slagboom gaat voor dit kenteken vanzelf open.</span>
+          <div class="plaat"><label class="eu" title="Land van het kenteken"><span class="sr-only">Land van het kenteken</span><select id="landcode" name="landcode"></select></label><input type="text" id="kenteken" name="kenteken" placeholder="AB-123-C" maxlength="12" autocomplete="off" required></div>
+          <span class="hint" style="margin-top:.4rem">De camera bij de slagboom herkent dit kenteken. Tijdens je verblijf gaat de slagboom vanzelf open.</span>
           <div class="foutmelding"></div>
         </div>
         <div class="veld">
@@ -108,14 +108,14 @@
   const form = document.getElementById("reserveer-form");
   const el = id => document.getElementById(id);
 
-  el("kop-img").src = fotoUrl(FOTO.uitzicht, 400);
+  el("kop-img").src = fotoUrl(FOTO.koeien);
   el("verblijf").innerHTML = `<option value="">Kies een verblijf…</option>` +
     VERBLIJVEN.map(v => `<option value="${v.id}">${v.naam} · ${euro(v.prijs)} / nacht</option>`).join("");
 
   const params = new URLSearchParams(location.search);
   el("verblijf").value = verblijfById(params.get("verblijf")) ? params.get("verblijf") : "";
-  el("aankomst").value = params.get("aankomst") || vandaagISO(1);
-  el("vertrek").value = params.get("vertrek") || vandaagISO(4);
+  el("aankomst").value = params.get("aankomst") || eersteBoekbareDatum();
+  el("vertrek").value = params.get("vertrek") || plusDagen(el("aankomst").value, 3);
   if (params.get("personen")) el("personen").value = params.get("personen");
   el("aankomst").min = vandaagISO();
 
@@ -139,12 +139,17 @@
     aankomst: v => {
       if (!v) return "Kies een aankomstdatum.";
       if (v < vandaagISO()) return "De aankomstdatum kan niet in het verleden liggen.";
+      if (!inSeizoen(v)) return `De camping is open van ${SEIZOEN_TEKST}.`;
       return "";
     },
     vertrek: v => {
       if (!v) return "Kies een vertrekdatum.";
       if (el("aankomst").value && v <= el("aankomst").value) return "Vertrek moet na de aankomst liggen.";
       if (el("aankomst").value && aantalNachten(el("aankomst").value, v) > 28) return "Maximaal 28 nachten per reservering.";
+      if (el("aankomst").value && inSeizoen(el("aankomst").value)) {
+        const sf = seizoenFout(el("aankomst").value, v);
+        if (sf) return sf;
+      }
       return "";
     },
     naam: v => {
@@ -169,10 +174,31 @@
     },
     kenteken: v => {
       if (!v.trim()) return "Vul het kenteken van je auto in.";
-      if (!isGeldigKenteken(v)) return "Dit is geen geldig Nederlands kenteken (bijv. AB-123-C).";
+      const land = el("landcode").value;
+      if (!isGeldigKentekenVoorLand(v, land)) {
+        const voorbeeld = KENTEKEN_VOORBEELD[land];
+        return land === "NL"
+          ? "Dit is geen geldig Nederlands kenteken (bijv. AB-123-C)."
+          : `Dit is geen geldig kenteken voor dit land${voorbeeld ? ` (bijv. ${voorbeeld})` : ""}.`;
+      }
       return "";
     }
   };
+
+  el("landcode").innerHTML = KENTEKEN_LANDEN
+    .map(([code, naam]) => `<option value="${code}" title="${naam}">${code}</option>`).join("");
+  // Plaat krijgt de kleur van het land (NL geel, de meeste andere landen wit)
+  function werkPlaatBij() {
+    const land = el("landcode").value;
+    el("kenteken").closest(".plaat").dataset.land = land;
+    el("kenteken").placeholder = KENTEKEN_VOORBEELD[land] || "Kenteken";
+  }
+  el("landcode").addEventListener("change", () => {
+    werkPlaatBij();
+    if (el("kenteken").value) controleer("kenteken");
+    el("kenteken").focus();
+  });
+  werkPlaatBij();
 
   function controleer(id) {
     const fout = controles[id](el(id).value);
@@ -188,7 +214,8 @@
   });
 
   el("kenteken").addEventListener("blur", () => {
-    if (isGeldigKenteken(el("kenteken").value)) el("kenteken").value = formatteerKenteken(el("kenteken").value);
+    const land = el("landcode").value;
+    if (land === "NL" && isGeldigKenteken(el("kenteken").value)) el("kenteken").value = formatteerKenteken(el("kenteken").value);
   });
 
   el("aankomst").addEventListener("change", () => {
@@ -196,7 +223,8 @@
     if (el("vertrek").value <= el("aankomst").value) el("vertrek").value = plusDagen(el("aankomst").value, 1);
   });
 
-  function werkPrijsBij() {
+  let beschikbaarVraag = 0;
+  async function werkPrijsBij() {
     const verblijf = el("verblijf").value;
     const aankomst = el("aankomst").value;
     const vertrek = el("vertrek").value;
@@ -205,7 +233,8 @@
     const box = el("prijs-overzicht");
     const melding = el("beschikbaar-melding");
 
-    if (!p) {
+    if (!p || seizoenFout(aankomst, vertrek)) {
+      beschikbaarVraag++; // lopende vraag niet meer tonen
       box.innerHTML = `<h3>Groene Weide · Bon</h3>
         <p class="leeg-bon">Kies een verblijf, data<br>en aantal personen.</p>`;
       melding.innerHTML = "";
@@ -226,10 +255,18 @@
       </table>
       <p style="text-align:center;margin:1rem 0 0;color:var(--grijs)">Betalen bij aankomst ✺</p>`;
 
-    const vrij = v.aantal - aantalBezet(verblijf, aankomst, vertrek);
+    const vraag = ++beschikbaarVraag;
+    let vrij;
+    try {
+      vrij = (await haalBeschikbaarheid(aankomst, vertrek)).types.find(t => t.id === verblijf).vrij;
+    } catch (fout) {
+      if (vraag === beschikbaarVraag) melding.innerHTML = `<div class="melding melding-fout">${escapeHtml(fout.message)}</div>`;
+      return;
+    }
+    if (vraag !== beschikbaarVraag) return; // er is al een nieuwere vraag
     melding.innerHTML = vrij > 0
       ? `<div class="melding melding-succes">✔ Beschikbaar: ${v.naam}: nog ${vrij} van ${v.aantal} vrij in deze periode.</div>`
-      : `<div class="melding melding-fout">✖ Helaas, er is geen ${v.naam.toLowerCase()} meer vrij in deze periode. <a href="beschikbaarheid.html?aankomst=${aankomst}&vertrek=${vertrek}">Bekijk andere verblijven</a>.</div>`;
+      : `<div class="melding melding-fout">✖ Helaas, er is geen plek meer vrij in deze periode. <a href="beschikbaarheid.html?aankomst=${aankomst}&vertrek=${vertrek}">Kies andere data</a>.</div>`;
   }
 
   ["verblijf", "aankomst", "vertrek", "personen"].forEach(id => {
@@ -238,7 +275,7 @@
   });
   werkPrijsBij();
 
-  form.addEventListener("submit", e => {
+  form.addEventListener("submit", async e => {
     e.preventDefault();
     el("algemene-fout").innerHTML = "";
 
@@ -254,26 +291,35 @@
       return;
     }
 
-    const verblijf = el("verblijf").value;
-    const aankomst = el("aankomst").value;
-    const vertrek = el("vertrek").value;
-    if (aantalBezet(verblijf, aankomst, vertrek) >= verblijfById(verblijf).aantal) {
-      el("algemene-fout").innerHTML = `<div class="melding melding-fout">Dit verblijf is niet meer beschikbaar in de gekozen periode.</div>`;
+    const knop = form.querySelector('button[type="submit"]');
+    knop.disabled = true;
+    let r;
+    try {
+      r = await api("/api/reserveringen", {
+        methode: "POST",
+        data: {
+          naam: el("naam").value.trim(),
+          email: el("email").value.trim(),
+          telefoon: el("telefoon").value.trim(),
+          kenteken: el("kenteken").value.trim(),
+          landcode: el("landcode").value,
+          verblijf: el("verblijf").value,
+          aankomst: el("aankomst").value,
+          vertrek: el("vertrek").value,
+          personen: Number(el("personen").value),
+          opmerking: el("opmerking").value.trim()
+        }
+      });
+    } catch (fout) {
+      knop.disabled = false;
+      Object.entries(fout.fouten).forEach(([id, tekst]) => { if (el(id) && controles[id]) zetFout(id, tekst); });
+      el("algemene-fout").innerHTML = `<div class="melding melding-fout">${escapeHtml(fout.message)}</div>`;
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
 
-    const personen = Number(el("personen").value);
-    const r = voegReserveringToe({
-      naam: el("naam").value.trim(),
-      email: el("email").value.trim(),
-      telefoon: el("telefoon").value.trim(),
-      kenteken: formatteerKenteken(el("kenteken").value),
-      verblijf, aankomst, vertrek, personen,
-      opmerking: el("opmerking").value.trim(),
-      totaal: berekenPrijs(verblijf, aankomst, vertrek, personen).totaal
-    });
-
+    // De bevestigingspagina toont de boeking uit deze sessie (niet opvraagbaar via een link)
+    sessionStorage.setItem(BOEKING_KEY, JSON.stringify(r));
     location.href = `bevestiging.html?nummer=${encodeURIComponent(r.nummer)}`;
   });
 </script>

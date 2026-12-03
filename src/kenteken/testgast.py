@@ -12,7 +12,7 @@ import argparse
 import sys
 from datetime import date, timedelta
 
-from kenteken.database import verbinding
+from kenteken.database import slot, verbinding
 from kenteken.landcode import normaliseer
 
 
@@ -30,7 +30,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     kenteken = normaliseer(args.kenteken)
-    with verbinding() as conn, conn.cursor() as cur:
+    # Zelfde slot als de website, zodat ze nooit hetzelfde nummer kiezen.
+    with verbinding() as conn, slot(conn, "groeneweide_reserveren"), conn.cursor() as cur:
         # Zelfde kenteken in dezelfde periode? Dan niet nog een keer (1 kenteken per verblijf).
         cur.execute(
             "SELECT b.bezoeker_id, v.aankomstdatum, v.vertrekdatum FROM bezoekers b "

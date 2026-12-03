@@ -70,26 +70,21 @@ Verwacht: groene balk **SLAGBOOM OPEN**. Stoppen: klik op het beeld en druk op *
 
 Later de **IP-camera** bij de slagboom? Zet dan in `.env`: `CAMERA=rtsp://gebruiker:wachtwoord@192.168.1.20:554/stream1` (adres staat in de handleiding van de camera).
 
-### Overzichtsportaal voor de beheerder (Boer Bert) — testversie
-> **Tijdelijk:** dit is een testversie om de gegevens in de database te controleren.
-> Er komt een betere versie; dan wordt deze verwijderd (`src/kenteken/overzicht.py`, `overzicht.bat`/`.sh`,
-> `tests/test_overzicht.py`, de functie `overzicht()` in `database.py` en de service `overzicht` in `compose.yaml`).
+### Website met reserveren en beheer
+In Docker: `docker compose --profile test up -d --build` → http://localhost:8000 (start ook de database).
+Zonder Docker: `.\website.bat` (Mac/Linux: `./website.sh`). Gebruik één van de twee, niet tegelijk (zelfde poort).
 
-Een webpagina die uit de database laat zien welke gasten met een reservering bij de slagboom zijn binnengekomen.
+AI-model testen in Docker:
+```
+docker compose run --rm --no-deps app python -m kenteken.herken testfotos/be_01_1ABC123.jpg --niet-loggen
+docker compose run --rm --no-deps app python evaluate.py
+```
+De webcam werkt niet in Docker op Windows/Mac; gebruik daarvoor `camera.bat` / `camera.sh`.
 
-| 🪟 Windows | 🍎 Mac / 🐧 Linux | In Docker |
-|---|---|---|
-| `.\overzicht.bat` | `./overzicht.sh` | `docker compose up -d overzicht` |
-
-De browser opent vanzelf op **http://localhost:8080** (in Docker: open dat adres zelf). Stoppen: `Ctrl` + `C`.
-
-Wat je ziet (per dag, kies een andere dag met de knoppen of de datumkiezer):
-- **Op het terrein**: verblijf loopt en de auto is bij de slagboom binnengekomen (eerste aankomst, laatst gezien).
-- **Nog niet binnengekomen**: verblijf loopt, maar de auto is nog niet langs de camera geweest.
-- **Alle passages bij de slagboom**: tijd, kenteken en naam van elke aankomst (`camerareg`).
-
-De pagina ververst zichzelf elke 30 seconden, **leest alleen** uit de database (verandert niets) en is alleen bereikbaar
-op deze computer (AVG). Er is alleen een camera bij de ingang: of een gast het terrein even verlaten heeft, is niet bekend.
+Een reservering op de website komt in
+`bezoekers` + `verblijven`, dus de camera opent daarna de slagboom voor dat kenteken. Start de camera in een tweede
+venster: het beheer (http://localhost:8000/admin.html) toont dan live of de camera aan staat, wat hij ziet en wie er
+binnen is. Zie [website/README.md](website/README.md).
 
 ### 5. Testgevallen afvinken
 Vervang `<datum>` door een datum (jaar-maand-dag, bijv. `2026-12-02`). Kijk met `python -m kenteken.receptie lijst` wat de aankomst- en vertrekdatum van je testgast is.
@@ -108,7 +103,7 @@ Vervang `<datum>` door een datum (jaar-maand-dag, bijv. `2026-12-02`). Kijk met 
 | ☐ | 10 | Register | Zie stap 6 | regel met `A` (aankomst) erbij |
 | ☐ | 11 | Receptie wijzigt kenteken | `python -m kenteken.receptie wijzig-kenteken --bezoeker 1 --kenteken "FUK 1408H" --land D` | `Kenteken ... gewijzigd` |
 | ☐ | 12 | Verwijderen na vertrek (AVG) | Zie stap 7 | kenteken `(verwijderd)` |
-| ☐ | 13 | Automatische tests | `python -m pytest -q` | `25 passed` |
+| ☐ | 13 | Automatische tests | `python -m pytest -q` | `63 passed` |
 
 *`...` = `python -m kenteken.herken testfotos/duits.jpg`. Een foto in een andere map kan ook: `python -m kenteken.herken C:\pad\naar\foto.jpg`.*
 
@@ -432,7 +427,7 @@ docker compose up -d opruimen
 ```bash
 docker compose run --rm app pytest -q
 ```
-Je moet iets zien als **`25 passed`**. Alles groen = de beslisregels kloppen.
+Je moet iets zien als **`63 passed`**. Alles groen = de beslisregels kloppen.
 
 ---
 
@@ -627,8 +622,10 @@ src/kenteken/
   database.py                MySQL groeneweide: verblijven, camerareg, kenteken wijzigen, opruimen
   receptie.py, opruimen.py   beheer-scripts
   testgast.py                alleen voor testen: testgast inschrijven
-  overzicht.py               overzichtsportaal voor de beheerder (webpagina, alleen lezen)
   camera.py                  live testen met webcam / IP-camera (buiten Docker)
+  website.py                 website + beheer (website.bat), gekoppeld aan de database
+  reserveringen.py           reserveringen van de website in bezoekers/verblijven
+  live.py                    camera meldt live aan het beheer wat hij ziet
   stemmen.py                 stemmen over meerdere camerabeelden
 train.py, evaluate.py        trainen en kwaliteitscriteria meten
 tests/                       unit-tests

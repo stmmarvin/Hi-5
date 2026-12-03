@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex">
-  <title>Beheer · Camping De Groene Weide</title>
+  <title>Beheer · Boerencamping De Groene Weide</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..600&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
@@ -30,7 +30,6 @@
         <input type="password" id="wachtwoord" autocomplete="current-password" required>
       </div>
       <button type="submit" class="btn btn-lime" style="width:100%;justify-content:center;box-shadow:inset 0 0 0 1.5px var(--lijn)">Inloggen <span class="pijl">→</span></button>
-      <p class="hint" style="margin-top:1rem">Demo: gebruiker <code>bert</code>, wachtwoord <code>groeneweide</code></p>
     </form>
   </div>
 
@@ -47,6 +46,8 @@
     </div>
 
     <div class="container pagina">
+      <div id="server-fout"></div>
+      <div class="camera-live" id="camera-live" aria-live="polite"></div>
       <div class="stats" id="stats"></div>
 
       <div class="paneel">
@@ -54,6 +55,7 @@
           <div class="tabs" role="tablist">
             <button class="tab actief" data-tab="reserveringen" role="tab">Reserveringen</button>
             <button class="tab" data-tab="kentekens" role="tab">Kentekens</button>
+            <button class="tab" data-tab="slagboom" role="tab">Slagboom</button>
           </div>
           <input type="search" class="zoekbalk" id="zoek" placeholder="Zoek op naam, e-mail, kenteken of boekingsnummer">
           <select id="filter" class="filter">
@@ -72,73 +74,143 @@
 
 <script src="js/app.js"></script>
 <script>
-
-  const GEBRUIKER = "bert";
-  const WACHTWOORD = "groeneweide";
-  const SESSIE_KEY = "groeneweide_ingelogd";
+  // Alles komt uit de database via de server (python -m kenteken.website).
+  // Camera: python -m kenteken.camera meldt live wat hij ziet; passages staan in camerareg.
+  const TOKEN_KEY = "groeneweide_token";
+  const VERVERS_SLAGBOOM_MS = 3000;
+  const VERVERS_RESERVERINGEN_MS = 15000;
 
   const el = id => document.getElementById(id);
   let actieveTab = "reserveringen";
   let sortering = { kolom: "aankomst", oplopend: true };
-  el("login-img").src = fotoUrl(FOTO.zonsondergang, 1200);
+  let data = { vandaag: vandaagISO(), reserveringen: [] };
+  let slagboom = { passages: [], camera: { aan: false, meldingen: [] } };
+  let timers = [];
+  let laatsteMelding = null;
+
+  el("login-img").src = fotoUrl(FOTO.erf);
   el("datum-vandaag").textContent = new Date().toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
+  const token = () => sessionStorage.getItem(TOKEN_KEY);
+
   function toonScherm() {
-    const ingelogd = sessionStorage.getItem(SESSIE_KEY) === "ja";
+    const ingelogd = !!token();
     el("login-scherm").hidden = ingelogd;
     el("dashboard").hidden = !ingelogd;
-    if (ingelogd) render();
-    else el("gebruiker").focus();
+    timers.forEach(clearInterval);
+    timers = [];
+    if (ingelogd) {
+      haalReserveringen();
+      haalSlagboom();
+      timers.push(setInterval(haalSlagboom, VERVERS_SLAGBOOM_MS));
+      timers.push(setInterval(haalReserveringen, VERVERS_RESERVERINGEN_MS));
+    } else {
+      el("gebruiker").focus();
+    }
   }
 
-  el("login-form").addEventListener("submit", e => {
+  function uitgelogd() {
+    sessionStorage.removeItem(TOKEN_KEY);
+    toonScherm();
+    el("login-fout").innerHTML = `<div class="melding melding-info">Je sessie is verlopen. Log opnieuw in.</div>`;
+  }
+
+  function toonServerFout(fout) {
+    if (fout && fout.status === 401) return uitgelogd();
+    el("server-fout").innerHTML = fout ? `<div class="melding melding-fout">${escapeHtml(fout.message)}</div>` : "";
+  }
+
+  async function haalReserveringen() {
+    try {
+      data = await api("/api/beheer/reserveringen", { token: token() });
+      toonServerFout(null);
+      render();
+    } catch (fout) { toonServerFout(fout); }
+  }
+
+  async function haalSlagboom() {
+    try {
+      slagboom = await api("/api/beheer/slagboom", { token: token() });
+      toonServerFout(null);
+      const nieuwste = slagboom.camera.meldingen[0];
+      const nieuw = nieuwste && laatsteMelding !== null && nieuwste.tijd !== laatsteMelding;
+      laatsteMelding = nieuwste ? nieuwste.tijd : "";
+      // Slagboom net open gegaan? Dan staat er iets nieuws in camerareg: reserveringen ook verversen.
+      if (nieuw && nieuwste.resultaat === "OPEN") haalReserveringen();
+      renderCamera();
+      if (actieveTab === "slagboom") renderTabel();
+    } catch (fout) { toonServerFout(fout); }
+  }
+
+  el("login-form").addEventListener("submit", async e => {
     e.preventDefault();
-    if (el("gebruiker").value.trim().toLowerCase() === GEBRUIKER && el("wachtwoord").value === WACHTWOORD) {
-      sessionStorage.setItem(SESSIE_KEY, "ja");
+    try {
+      const { token } = await api("/api/login", {
+        methode: "POST",
+        data: { gebruiker: el("gebruiker").value.trim(), wachtwoord: el("wachtwoord").value }
+      });
+      sessionStorage.setItem(TOKEN_KEY, token);
       el("login-fout").innerHTML = "";
+      el("wachtwoord").value = "";
       toonScherm();
-    } else {
-      el("login-fout").innerHTML = `<div class="melding melding-fout">Onjuiste gebruikersnaam of wachtwoord.</div>`;
+    } catch (fout) {
+      el("login-fout").innerHTML = `<div class="melding melding-fout">${escapeHtml(fout.message)}</div>`;
       el("wachtwoord").value = "";
       el("wachtwoord").focus();
     }
   });
 
-  el("uitloggen").addEventListener("click", () => {
-    sessionStorage.removeItem(SESSIE_KEY);
+  el("uitloggen").addEventListener("click", async () => {
+    try { await api("/api/logout", { methode: "POST", token: token() }); } catch {}
+    sessionStorage.removeItem(TOKEN_KEY);
     toonScherm();
   });
 
   document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => {
     document.querySelectorAll(".tab").forEach(x => x.classList.toggle("actief", x === t));
     actieveTab = t.dataset.tab;
-    render();
+    el("zoek").hidden = el("filter").hidden = actieveTab === "slagboom";
+    renderTabel();
   }));
 
-  el("zoek").addEventListener("input", render);
-  el("filter").addEventListener("change", render);
+  el("zoek").addEventListener("input", renderTabel);
+  el("filter").addEventListener("change", renderTabel);
+
+  // --- hulpjes ---
+  const tijd = iso => iso ? iso.slice(11, 19) : "";
+  const tijdKort = iso => iso ? iso.slice(11, 16) : "";
+  const datumTijd = iso => iso ? `${datumNL(iso.slice(0, 10))} · ${tijdKort(iso)}` : "";
+  const aanwezigPeriode = (r, v) => r.aankomst <= v && r.vertrek >= v; // zelfde regel als de camera
 
   function status(r) {
-    const vandaag = vandaagISO();
-    if (r.vertrek <= vandaag) return ["Vertrokken", "badge-bezet"];
-    if (r.aankomst <= vandaag) return ["Aanwezig", "badge-vrij"];
-    return ["Verwacht", "badge-bijna"];
+    const v = data.vandaag;
+    if (r.vertrek < v) return ["Vertrokken", "badge-bezet"];
+    if (r.aankomst > v) return ["Verwacht", "badge-bijna"];
+    if (r.passages > 0) return [r.vertrek === v ? "Vertrekt vandaag" : "Binnen", "badge-vrij"];
+    return ["Nog niet binnen", "badge-bijna"];
+  }
+
+  function slagboomToegang(r) {
+    const v = data.vandaag;
+    if (!r.kenteken) return `<span class="badge badge-bezet">Geen kenteken</span>`;
+    if (aanwezigPeriode(r, v)) return `<span class="badge badge-vrij">Gaat open</span>`;
+    if (r.aankomst > v) return `<span class="badge badge-bijna">Vanaf ${datumNL(r.aankomst)}</span>`;
+    return `<span class="badge badge-bezet">Verlopen</span>`;
   }
 
   function gefilterd() {
-    const vandaag = vandaagISO();
+    const v = data.vandaag;
     const q = el("zoek").value.trim().toLowerCase();
     const qKenteken = normaliseerKenteken(q);
     const filter = el("filter").value;
 
-    return haalReserveringen().filter(r => {
-      if (filter === "vandaag" && !(r.aankomst <= vandaag && r.vertrek > vandaag)) return false;
-      if (filter === "aankomst" && r.aankomst !== vandaag) return false;
-      if (filter === "toekomst" && r.aankomst <= vandaag) return false;
-      if (filter === "verleden" && r.vertrek > vandaag) return false;
+    return data.reserveringen.filter(r => {
+      if (filter === "vandaag" && !(r.aankomst <= v && r.vertrek > v)) return false;
+      if (filter === "aankomst" && r.aankomst !== v) return false;
+      if (filter === "toekomst" && r.aankomst <= v) return false;
+      if (filter === "verleden" && r.vertrek > v) return false;
       if (!q) return true;
-      const v = verblijfById(r.verblijf);
-      return [r.naam, r.email, r.telefoon, r.nummer, v?.naam].some(x => String(x).toLowerCase().includes(q))
+      return [r.naam, r.email, r.telefoon, r.nummer].some(x => String(x ?? "").toLowerCase().includes(q))
         || (qKenteken && normaliseerKenteken(r.kenteken).includes(qKenteken));
     });
   }
@@ -146,7 +218,7 @@
   function sorteer(lijst) {
     const { kolom, oplopend } = sortering;
     return [...lijst].sort((a, b) => {
-      let x = a[kolom], y = b[kolom];
+      let x = a[kolom] ?? "", y = b[kolom] ?? "";
       if (typeof x === "string") { x = x.toLowerCase(); y = String(y).toLowerCase(); }
       return (x > y ? 1 : x < y ? -1 : 0) * (oplopend ? 1 : -1);
     });
@@ -157,16 +229,34 @@
     return `<th data-kolom="${kolom}">${tekst}${pijl}</th>`;
   }
 
+  // --- camera live ---
+  function renderCamera() {
+    const c = slagboom.camera;
+    const m = c.meldingen[0];
+    const laatste = m
+      ? `Laatst: <strong>${tijd(m.tijd)}</strong> ·
+         <span class="badge ${m.resultaat === "OPEN" ? "badge-vrij" : "badge-bezet"}">${m.resultaat === "OPEN" ? "Slagboom open" : "Intercom"}</span>
+         ${m.kenteken ? kentekenHtml(m.kenteken, m.land === "?" ? "" : m.land) : ""}
+         ${m.naam ? escapeHtml(m.naam) : `<span class="hint">${escapeHtml(m.reden)}</span>`}`
+      : `<span class="hint">Nog geen auto gezien.</span>`;
+    el("camera-live").className = `camera-live ${c.aan ? "aan" : "uit"}`;
+    el("camera-live").innerHTML = c.aan
+      ? `<span class="lampje"></span><span><strong>Camera aan</strong> <span class="hint">${escapeHtml(c.bron || "")}</span></span><span class="camera-laatste">${laatste}</span>`
+      : `<span class="lampje"></span><span><strong>Camera uit</strong> <span class="hint">${c.laatst_gezien ? `laatst aan om ${tijdKort(c.laatst_gezien)}` : "start camera.bat om de slagboom te bewaken"}</span></span>${m ? `<span class="camera-laatste">${laatste}</span>` : ""}`;
+  }
+
+  // --- stats en tabellen ---
   function renderStats() {
-    const alle = haalReserveringen();
-    const vandaag = vandaagISO();
-    const aanwezig = alle.filter(r => r.aankomst <= vandaag && r.vertrek > vandaag);
-    const aankomst = alle.filter(r => r.aankomst === vandaag).length;
-    const vertrek = alle.filter(r => r.vertrek === vandaag).length;
-    const gasten = aanwezig.reduce((s, r) => s + Number(r.personen), 0);
+    const alle = data.reserveringen;
+    const v = data.vandaag;
+    const hier = alle.filter(r => aanwezigPeriode(r, v));
+    const binnen = hier.filter(r => r.passages > 0).length;
+    const aankomst = alle.filter(r => r.aankomst === v).length;
+    const vertrek = alle.filter(r => r.vertrek === v).length;
+    const passagesVandaag = slagboom.passages.filter(p => p.gebeurtenis === "A").length;
     el("stats").innerHTML = `
-      <div class="stat"><div class="getal">${gasten}</div><span class="mono">Gasten op de camping</span></div>
-      <div class="stat"><div class="getal">${aanwezig.length}</div><span class="mono">Bezette plekken vandaag</span></div>
+      <div class="stat"><div class="getal">${binnen}<span style="color:var(--grijs)"> / ${hier.length}</span></div><span class="mono">Binnen via camera / verwacht vandaag</span></div>
+      <div class="stat"><div class="getal">${passagesVandaag}</div><span class="mono">Slagboom open vandaag</span></div>
       <div class="stat"><div class="getal">${aankomst}<span style="color:var(--grijs)"> / ${vertrek}</span></div><span class="mono">Aankomst / vertrek vandaag</span></div>
       <div class="stat"><div class="getal">${alle.length}</div><span class="mono">Reserveringen totaal</span></div>`;
   }
@@ -176,24 +266,21 @@
     return `
       <table class="data-tabel">
         <thead><tr>
-          ${kop("nummer", "Boekingsnr.")}${kop("naam", "Naam")}${kop("verblijf", "Verblijf")}
-          ${kop("aankomst", "Aankomst")}${kop("vertrek", "Vertrek")}${kop("personen", "Pers.")}
-          ${kop("kenteken", "Kenteken")}<th>Contact</th>${kop("totaal", "Totaal")}<th>Status</th>
+          ${kop("nummer", "Boekingsnr.")}${kop("naam", "Naam")}
+          ${kop("aankomst", "Aankomst")}${kop("vertrek", "Vertrek")}
+          ${kop("kenteken", "Kenteken")}<th>Contact</th>${kop("eerste_aankomst", "Binnengekomen")}<th>Status</th>
         </tr></thead>
         <tbody>
           ${lijst.map(r => {
-            const v = verblijfById(r.verblijf);
             const [st, cls] = status(r);
             return `<tr>
               <td><code>${escapeHtml(r.nummer)}</code></td>
-              <td><strong>${escapeHtml(r.naam)}</strong>${r.opmerking ? ` <span title="${escapeHtml(r.opmerking)}" style="color:var(--mos)">✎</span>` : ""}</td>
-              <td>${v ? v.naam : escapeHtml(r.verblijf)}</td>
+              <td><strong>${escapeHtml(r.naam)}</strong></td>
               <td>${datumNL(r.aankomst)}</td>
               <td>${datumNL(r.vertrek)}</td>
-              <td>${r.personen}</td>
-              <td><span class="kentekenplaat"><span>${escapeHtml(r.kenteken)}</span></span></td>
+              <td>${kentekenHtml(r.kenteken)}</td>
               <td><a href="mailto:${escapeHtml(r.email)}">${escapeHtml(r.email)}</a><br><span class="hint">${escapeHtml(r.telefoon)}</span></td>
-              <td>${euro(r.totaal)}</td>
+              <td>${r.eerste_aankomst ? datumTijd(r.eerste_aankomst) : `<span class="hint">nog niet</span>`}</td>
               <td><span class="badge ${cls}">${st}</span></td>
             </tr>`;
           }).join("")}
@@ -206,43 +293,70 @@
     return `
       <table class="data-tabel">
         <thead><tr>
-          ${kop("kenteken", "Kenteken")}${kop("naam", "Naam gast")}${kop("verblijf", "Verblijf")}
+          ${kop("kenteken", "Kenteken")}${kop("naam", "Naam gast")}
           ${kop("aankomst", "Toegang vanaf")}${kop("vertrek", "Toegang t/m")}<th>Slagboom</th>
+          ${kop("laatste_passage", "Laatst gezien")}${kop("passages", "Keer binnen")}
         </tr></thead>
         <tbody>
-          ${lijst.map(r => {
-            const v = verblijfById(r.verblijf);
-            const [st] = status(r);
-            const toegang = st === "Aanwezig"
-              ? `<span class="badge badge-vrij">Open</span>`
-              : st === "Verwacht"
-                ? `<span class="badge badge-bijna">Nog niet actief</span>`
-                : `<span class="badge badge-bezet">Verlopen</span>`;
-            return `<tr>
-              <td><span class="kentekenplaat"><span>${escapeHtml(r.kenteken)}</span></span></td>
+          ${lijst.map(r => `<tr>
+              <td>${kentekenHtml(r.kenteken)}</td>
               <td>${escapeHtml(r.naam)}</td>
-              <td>${v ? v.naam : ""}</td>
               <td>${datumNL(r.aankomst)}</td>
               <td>${datumNL(r.vertrek)}</td>
-              <td>${toegang}</td>
-            </tr>`;
-          }).join("")}
+              <td>${slagboomToegang(r)}</td>
+              <td>${r.laatste_passage ? datumTijd(r.laatste_passage) : `<span class="hint">nog niet</span>`}</td>
+              <td>${r.passages}</td>
+            </tr>`).join("")}
         </tbody>
       </table>`;
   }
 
-  function render() {
-    renderStats();
+  function renderSlagboom() {
+    const { passages, camera } = slagboom;
+    const meldingen = camera.meldingen.map(m => `<tr>
+        <td>${tijd(m.tijd)}</td>
+        <td><span class="badge ${m.resultaat === "OPEN" ? "badge-vrij" : "badge-bezet"}">${m.resultaat === "OPEN" ? "Open" : "Intercom"}</span></td>
+        <td>${m.kenteken ? kentekenHtml(m.kenteken, m.land === "?" ? "" : m.land) : `<span class="hint">niet gelezen</span>`}</td>
+        <td>${m.naam ? escapeHtml(m.naam) : ""}</td>
+        <td><span class="hint">${escapeHtml(m.reden)}</span></td>
+      </tr>`).join("");
+    const regels = passages.map(p => `<tr>
+        <td>${tijd(p.tijdstip)}</td>
+        <td>${kentekenHtml(p.kenteken)}</td>
+        <td>${p.naam ? escapeHtml(p.naam) : `<span class="hint">onbekend</span>`}</td>
+        <td>${p.gebeurtenis === "A" ? "Aankomst" : p.gebeurtenis === "B" ? "Vertrek" : escapeHtml(p.gebeurtenis)}</td>
+      </tr>`).join("");
+    return `
+      <h3 class="tabel-kop">Live van de camera</h3>
+      <p class="hint" style="margin:0 0 .8rem">Alles wat de camera de afgelopen 3 uur zag, ook auto's die niet naar binnen mochten.
+        Dit wordt niet opgeslagen.</p>
+      ${meldingen ? `<table class="data-tabel"><thead><tr><th>Tijd</th><th>Slagboom</th><th>Kenteken</th><th>Gast</th><th>Waarom</th></tr></thead><tbody>${meldingen}</tbody></table>`
+                  : `<p class="leeg">${camera.aan ? "Wachten op een auto…" : "De camera staat uit."}</p>`}
+      <h3 class="tabel-kop" style="margin-top:2.2rem">Binnengekomen vandaag <span class="hint">(camerareg)</span></h3>
+      ${regels ? `<table class="data-tabel"><thead><tr><th>Tijd</th><th>Kenteken</th><th>Gast</th><th>Gebeurtenis</th></tr></thead><tbody>${regels}</tbody></table>`
+               : `<p class="leeg">Vandaag is de slagboom nog niet opengegaan.</p>`}
+      <p class="hint" style="margin-top:1.2rem">Er is alleen een camera bij de ingang: of een gast het terrein weer verlaten heeft, is niet bekend.
+        Kentekens worden binnen 24 uur na de vertrekdag verwijderd (AVG).</p>`;
+  }
+
+  function renderTabel() {
+    if (actieveTab === "slagboom") {
+      el("tabel").innerHTML = renderSlagboom();
+      return;
+    }
     const lijst = sorteer(gefilterd());
     el("tabel").innerHTML = actieveTab === "kentekens" ? renderKentekens(lijst) : renderReserveringen(lijst);
     el("tabel").querySelectorAll("th[data-kolom]").forEach(th => th.addEventListener("click", () => {
       const k = th.dataset.kolom;
       sortering = { kolom: k, oplopend: sortering.kolom === k ? !sortering.oplopend : true };
-      render();
+      renderTabel();
     }));
   }
 
-  window.addEventListener("storage", e => { if (e.key === OPSLAG_KEY && !el("dashboard").hidden) render(); });
+  function render() {
+    renderStats();
+    renderTabel();
+  }
 
   toonScherm();
 </script>
