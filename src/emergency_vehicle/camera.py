@@ -29,6 +29,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--model", type=str, default=str(DEFAULT_MODEL_PATH))
     parser.add_argument("--confidence", type=float, default=0.25)
+    parser.add_argument(
+        "--image-size",
+        type=int,
+        default=640,
+        help="inference image size; larger sizes may improve small-object detection at lower speed",
+    )
+    parser.add_argument(
+        "--augment",
+        action="store_true",
+        help="use test-time augmentation for potentially better detection at lower speed",
+    )
     args = parser.parse_args(argv)
 
     detector = EmergencyVehicleDetector(args.model)
@@ -49,7 +60,12 @@ def main(argv: list[str] | None = None) -> int:
             if frame is not None and frame_number != previous_frame_number:
                 previous_frame_number = frame_number
                 display = frame.copy()
-                for detection in detector.detect(frame, args.confidence):
+                for detection in detector.detect(
+                    frame,
+                    args.confidence,
+                    image_size=args.image_size,
+                    augment=args.augment,
+                ):
                     x1, y1, x2, y2 = detection.box
                     cv2.rectangle(display, (x1, y1), (x2, y2), BOX_COLOR, 2)
                     label = f"{detection.klasse} {detection.conf:.2f}"

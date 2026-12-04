@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Emergency vehicle annotation</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <header class="page-header">
+      <div>
+        <p class="eyebrow">LOCAL DATASET TOOL</p>
+        <h1>Emergency vehicle lab</h1>
+        <p class="intro">Suggest, inspect, correct, and approve vehicle annotations on this computer.</p>
+      </div>
+      <span class="local-badge">Local only</span>
+    </header>
+
+    <section class="notice" role="note">
+      <strong>Important:</strong> pretrained YOLO11 finds common vehicle boxes. It cannot tell whether a vehicle is
+      police, an ambulance, or fire brigade. Review every draft box and choose the correct class using its visible
+      markings and colors. Do not treat automatic labels as approved until you have checked them.
+    </section>
+
+    <nav class="tabs" aria-label="Tool mode">
+      <button class="tab active" id="annotate-tab" type="button">Correct labels</button>
+      <button class="tab" id="test-tab" type="button">Test a model</button>
+    </nav>
+
+    <section class="workspace">
+      <div class="toolbar">
+        <label>
+          Dataset split
+          <select id="split">
+            <option value="train">Train</option>
+            <option value="val">Validation</option>
+            <option value="test">Test</option>
+          </select>
+        </label>
+        <label class="image-picker">
+          Image
+          <select id="image-list"></select>
+        </label>
+        <div class="step-buttons">
+          <button id="previous" type="button" aria-label="Previous image">← Previous</button>
+          <button id="next" type="button">Next →</button>
+        </div>
+      </div>
+
+      <div class="toolbar annotate-controls" id="annotate-controls">
+        <label>
+          Default class for suggestions
+          <select id="default-class">
+            <option value="0">Ambulance</option>
+            <option value="1">Dutch police</option>
+            <option value="2">Fire brigade</option>
+            <option value="3" selected>Regular vehicle</option>
+          </select>
+        </label>
+        <button id="auto-label-folder" class="primary" type="button">Suggest boxes for this split</button>
+        <button id="auto-label" type="button">Suggest for this image</button>
+        <label class="check-label">
+          <input id="replace-drafts" type="checkbox">
+          Replace existing drafts only
+        </label>
+        <label>
+          Selected box class
+          <select id="class-picker">
+            <option value="0">Ambulance</option>
+            <option value="1">Dutch police</option>
+            <option value="2">Fire brigade</option>
+            <option value="3" selected>Regular vehicle</option>
+          </select>
+        </label>
+        <button id="delete-box" type="button">Delete selected box</button>
+        <button id="save-draft" type="button">Save draft</button>
+        <button id="approve-current" class="primary" type="button">Approve this image</button>
+      </div>
+
+      <div class="toolbar test-controls hidden" id="test-controls">
+        <label>
+          Model
+          <select id="model-picker">
+            <option value="pretrained">Pretrained YOLO11 (general vehicles)</option>
+            <option value="trained" id="trained-option">Emergency-vehicle model</option>
+          </select>
+        </label>
+        <button id="test-image" class="primary" type="button">Run detection</button>
+        <span class="hint">The emergency model option becomes available after training.</span>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="canvas" aria-label="Image with editable vehicle boxes"></canvas>
+        <p id="empty-state" class="empty-state">Loading your training photos…</p>
+      </div>
+
+      <footer class="status-row">
+        <span id="image-count">No image selected</span>
+        <span id="status" role="status">Ready</span>
+      </footer>
+    </section>
+
+    <section class="progress-section annotate-controls" aria-labelledby="progress-heading">
+      <h2 id="progress-heading">Annotation progress</h2>
+      <p id="progress-summary" class="hint">Loading progress…</p>
+      <div id="class-progress" class="class-progress"></div>
+    </section>
+
+    <section id="gallery-section" class="gallery-section annotate-controls" aria-labelledby="gallery-heading">
+      <div class="gallery-header">
+        <div>
+          <h2 id="gallery-heading">Image gallery</h2>
+          <p class="hint">Inspect each draft image and its class boxes, then select only the images you have reviewed.</p>
+        </div>
+        <div class="gallery-actions">
+          <button id="clear-selection" type="button">Clear selection</button>
+          <label class="check-label">
+            <input id="overwrite-annotations" type="checkbox">
+            Overwrite existing YOLO labels when approving
+          </label>
+          <button id="approve-selected" class="primary" type="button">Approve selected</button>
+        </div>
+      </div>
+      <div id="gallery" class="gallery" aria-live="polite"></div>
+    </section>
+
+    <section class="help">
+      <h2>How to label</h2>
+      <ol>
+        <li>Choose a split and the default class, then suggest boxes for the split or just the current image.</li>
+        <li>Inspect the gallery. Use <strong>Edit</strong> to correct boxes, change classes, or draw missing boxes on the image.</li>
+        <li><strong>Save draft</strong> keeps corrections unapproved. Select images only after visual inspection, then approve them.</li>
+        <li>Existing YOLO annotations are preserved. To replace them on approval, explicitly check <strong>Overwrite existing YOLO labels</strong>.</li>
+        <li>Images with no detections are marked in the gallery; edit one to manually add a missing box.</li>
+      </ol>
+      <p><strong>Keyboard:</strong> <kbd>Ctrl</kbd>+<kbd>S</kbd> saves a draft, <kbd>S</kbd> skips to the next image,
+        and <kbd>←</kbd>/<kbd>→</kbd> navigate. Skipping asks before discarding unsaved edits.</p>
+      <p>For testing, switch to <strong>Test a model</strong> and run pretrained YOLO11 on a selected image.
+        It detects general vehicles only; emergency-type recognition requires manually approved examples of those types.</p>
+    </section>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>

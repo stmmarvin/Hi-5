@@ -10,3 +10,6 @@ requires-python = ">=3.10,<3.13"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+emergency_vehicle = ["web_static/*.html", "web_static/*.js", "web_static/*.css"]

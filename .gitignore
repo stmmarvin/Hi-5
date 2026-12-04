@@ -48,8 +48,20 @@ models/*
 runs/
 data/images/
 data/labels/
-data/emergency_vehicles/images/
-data/emergency_vehicles/labels/
+data/emergency_vehicles/images/**
+!data/emergency_vehicles/images/train/
+!data/emergency_vehicles/images/train/.gitkeep
+!data/emergency_vehicles/images/val/
+!data/emergency_vehicles/images/val/.gitkeep
+!data/emergency_vehicles/images/test/
+!data/emergency_vehicles/images/test/.gitkeep
+data/emergency_vehicles/labels/**
+!data/emergency_vehicles/labels/train/
+!data/emergency_vehicles/labels/train/.gitkeep
+!data/emergency_vehicles/labels/val/
+!data/emergency_vehicles/labels/val/.gitkeep
+!data/emergency_vehicles/labels/test/
+!data/emergency_vehicles/labels/test/.gitkeep
 *.pt
 # Testfoto's bevatten kentekens (AVG): niet in git
 testfotos/*

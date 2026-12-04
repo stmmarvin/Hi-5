@@ -1,6 +1,6 @@
 """Train the emergency-vehicle YOLO model independently of plate recognition.
 
-    python train_emergency_vehicle.py --data data/emergency_vehicles.yaml --epochs 100
+    python train_emergency_vehicle.py --data data/emergency_vehicles.yaml --epochs 20
 """
 from __future__ import annotations
 
@@ -20,13 +20,26 @@ def main() -> None:
     parser.add_argument("--data", default="data/emergency_vehicles.yaml")
     parser.add_argument("--model", default=BASE_MODELS[0], choices=BASE_MODELS,
                         help="official YOLO base weights (never a project-trained model)")
-    parser.add_argument("--epochs", type=int, default=100)
+    parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--imgsz", type=int, default=640)
     parser.add_argument("--batch", type=int, default=16)
     parser.add_argument("--device", default=None, help="0 for GPU or 'cpu' for CPU")
+    parser.add_argument("--patience", type=int, default=5)
+    parser.add_argument("--output", type=Path, default=OUTPUT_MODEL,
+                        help="where to save the best weights after evaluation")
     parser.add_argument("--resume", default=None, metavar="LAST_PT",
                          help="resume this emergency-vehicle run's last.pt")
+    parser.add_argument(
+        "--pretrained",
+        type=Path,
+        default=None,
+        metavar="WEIGHTS",
+        help="fine-tune from a previously trained emergency-vehicle model",
+    )
     args = parser.parse_args()
+
+    if args.resume and args.pretrained:
+        parser.error("--resume and --pretrained cannot be used together")
 
     if args.resume:
         resume_path = Path(args.resume).resolve()
@@ -35,15 +48,20 @@ def main() -> None:
         model = YOLO(str(resume_path))
         model.train(resume=True)
     else:
-        model = YOLO(args.model)
+        if args.pretrained and not args.pretrained.is_file():
+            parser.error(f"Pretrained emergency-vehicle model not found: {args.pretrained}")
+        model = YOLO(str(args.pretrained or args.model))
         model.train(
             data=args.data,
             epochs=args.epochs,
             imgsz=args.imgsz,
             batch=args.batch,
             device=args.device,
-            patience=15,
-            project=str(TRAINING_RUNS),
+            patience=args.patience,
+            hsv_h=0.005,
+            hsv_s=0.15,
+            hsv_v=0.15,
+            project=str(TRAINING_RUNS.resolve()),
             name="train",
         )
 
@@ -54,9 +72,9 @@ def main() -> None:
         f"mAP50-95: {metrics.box.map:.3f} | "
         f"mAP50: {metrics.box.map50:.3f} | recall: {metrics.box.mr:.3f}"
     )
-    OUTPUT_MODEL.parent.mkdir(exist_ok=True)
-    shutil.copy2(best, OUTPUT_MODEL)
-    print(f"Emergency-vehicle weights saved: {best} -> {OUTPUT_MODEL}")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(best, args.output)
+    print(f"Emergency-vehicle weights saved: {best} -> {args.output}")
 
 
 if __name__ == "__main__":

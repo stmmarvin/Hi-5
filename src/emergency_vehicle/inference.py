@@ -34,8 +34,26 @@ class EmergencyVehicleDetector:
 
         self._model = YOLO(str(self.model_path))
 
-    def detect(self, image: np.ndarray, confidence: float = 0.25) -> list[Detection]:
-        result = self._model(image, conf=confidence, verbose=False)[0]
+    def detect(
+        self,
+        image: np.ndarray,
+        confidence: float = 0.25,
+        *,
+        image_size: int = 640,
+        augment: bool = False,
+    ) -> list[Detection]:
+        if not 0.0 <= confidence <= 1.0:
+            raise ValueError("confidence must be between 0 and 1.")
+        if image_size <= 0:
+            raise ValueError("image_size must be greater than 0.")
+
+        result = self._model(
+            image,
+            conf=confidence,
+            imgsz=image_size,
+            augment=augment,
+            verbose=False,
+        )[0]
         if result.boxes is None:
             return []
         names = result.names

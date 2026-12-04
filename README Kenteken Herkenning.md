@@ -651,13 +651,63 @@ combined until this detector has been trained and validated on its own.
 
 The emergency dataset uses four mutually exclusive YOLO classes:
 `ambulance`, `politie`, `brandweer`, and `voertuig` (ordinary, non-emergency
-vehicles). Put images and YOLO-format labels in separate `train`, `val`, and
-held-out `test` splits under `data/emergency_vehicles/`. Class IDs in every
-label must match the order in `data/emergency_vehicles.yaml`.
+vehicles). The class label is recorded in each image's YOLO label file, not in
+the image folder name. Put images and YOLO-format labels in separate `train`,
+`val`, and held-out `test` splits under `data/emergency_vehicles/`. Class IDs
+in every label must match the order in `data/emergency_vehicles.yaml`.
 
-Train from the separate YOLO base weights and dataset:
+The expected layout is:
+```
+data/emergency_vehicles/
+  images/{train,val,test}/
+  labels/{train,val,test}/
+```
+Each image must have a matching `.txt` label file with one YOLO row per
+object: `class_id x_center y_center width height`, using normalized
+coordinates. Use class IDs `0` ambulance, `1` politie, `2` brandweer, and `3`
+ordinary voertuig. Split by recording/source where possible so frames from
+the same video do not leak across train, validation, and test sets. Include
+varied viewpoints, distances, lighting, and backgrounds for each class.
+For emergency classes, label the whole vehicle consistently. The detector
+learns the combination of vehicle shape, livery, decals, and colors from these
+examples; provide varied examples of each class and keep train/val/test photos
+from the same source together. Training uses only mild hue, saturation, and
+brightness augmentation so distinctive livery colors are not heavily altered.
+
+Start the local annotation and testing website from the project folder:
+```powershell
+.\.venv\Scripts\python.exe -m emergency_vehicle.web
+```
+It opens at `http://127.0.0.1:8765`. Choose a split and a default class, then
+suggest boxes for the whole split or the current image. Suggestions are saved
+as separate drafts and shown in the gallery with their boxes and classes.
+Images with no detections are marked so you can open them and draw missing
+boxes. Review and correct images individually, then select only the images
+you have inspected and approve them in bulk. Existing YOLO labels are not
+replaced unless you explicitly enable the overwrite option. Drafts remain
+separate under `labels/.drafts/` until approval; approved labels are saved as
+YOLO `.txt` files in the matching split. The progress panel reports approved
+and draft boxes by class. Invalid existing labels are flagged and left
+untouched until you correct and explicitly overwrite them. Shortcuts: `Ctrl+S`
+saves a draft, `S` skips to the next image, and the left/right arrows navigate.
+
+The test tab can run pretrained YOLO11 on images; it finds common vehicle
+types but does not recognize emergency markings. The app does not start
+training. The old LabelImg desktop tool crashed on mouse-wheel scrolling
+because it passed a fractional scroll value to Qt's integer-only scrollbar
+API; use this local browser app instead.
+
+Run a short training smoke test without replacing the emergency model weights:
 ```bash
-python train_emergency_vehicle.py --data data/emergency_vehicles.yaml --epochs 100 --device 0
+python train_emergency_vehicle.py --data data/emergency_vehicles.yaml --epochs 5 --batch 8 --device cpu --output runs/emergency_vehicle/smoke_test.pt
+```
+The normal prototype defaults to 20 epochs and early-stopping patience 5.
+Do not treat smoke-test weights trained only on regular vehicles as emergency
+recognition. After adding reviewed emergency-vehicle labels, fine-tune the
+pretrained YOLO11 weights and evaluate on the held-out test split. To continue
+from an existing emergency-vehicle model, keep the same class IDs and use:
+```bash
+python train_emergency_vehicle.py --data data/emergency_vehicles.yaml --pretrained models/emergency_vehicle_best.pt --epochs 20 --patience 5 --device 0
 ```
 
 Evaluate the independently trained weights on the held-out test split:
@@ -669,5 +719,15 @@ The metrics and per-class mAP report are saved under
 ```bash
 python -m emergency_vehicle.camera --camera 0
 ```
-It reuses the project's camera capture component, but neither the plate model
-nor the plate OCR, database, or camera decision pipeline is started.
+For smaller or distant vehicles, try a larger inference image size. Test-time
+augmentation can also improve recognition in some cases, at the cost of speed:
+```bash
+python -m emergency_vehicle.camera --camera 0 --image-size 960 --augment
+```
+It reuses the same `kenteken.videobron.Videobron` capture component as the
+license-plate camera, which tries platform-specific camera backends, keeps a
+fresh BGR frame available, and reconnects after stream interruptions. The
+emergency detector passes the full OpenCV BGR frame directly to YOLO, matching
+the plate detector's frame input; plate-only crop, color-strip, and OCR
+preprocessing is not applied. Neither the plate model nor plate OCR, database,
+or camera decision pipeline is started.

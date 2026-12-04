@@ -17,7 +17,12 @@ def test_detector_loads_its_own_weights_and_returns_named_detections(tmp_path, m
             loaded_paths.append(path)
 
         def __call__(self, image, **kwargs):
-            assert kwargs == {"conf": 0.4, "verbose": False}
+            assert kwargs == {
+                "conf": 0.4,
+                "imgsz": 640,
+                "augment": False,
+                "verbose": False,
+            }
             boxes = SimpleNamespace(
                 xyxy=SimpleNamespace(tolist=lambda: [[1.9, 2.1, 30.8, 40.2]]),
                 conf=SimpleNamespace(tolist=lambda: [0.91]),
@@ -34,6 +39,56 @@ def test_detector_loads_its_own_weights_and_returns_named_detections(tmp_path, m
     assert [(d.klasse, d.conf, d.box) for d in detections] == [
         ("brandweer", 0.91, (1, 2, 30, 40))
     ]
+
+
+def test_detector_passes_higher_resolution_and_augmentation_options(tmp_path, monkeypatch):
+    weights = tmp_path / "emergency_vehicle_best.pt"
+    weights.touch()
+    call_options = []
+
+    class FakeModel:
+        def __init__(self, path):
+            pass
+
+        def __call__(self, image, **kwargs):
+            call_options.append(kwargs)
+            return [SimpleNamespace(boxes=None)]
+
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=FakeModel))
+    detector = EmergencyVehicleDetector(weights)
+
+    assert detector.detect(
+        np.zeros((10, 10, 3)), image_size=960, augment=True
+    ) == []
+    assert call_options == [
+        {"conf": 0.25, "imgsz": 960, "augment": True, "verbose": False}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("confidence", "image_size", "message"),
+    [
+        (-0.1, 640, "confidence"),
+        (1.1, 640, "confidence"),
+        (0.25, 0, "image_size"),
+    ],
+)
+def test_detector_rejects_invalid_inference_options(
+    tmp_path, monkeypatch, confidence, image_size, message
+):
+    weights = tmp_path / "emergency_vehicle_best.pt"
+    weights.touch()
+    monkeypatch.setitem(
+        sys.modules,
+        "ultralytics",
+        SimpleNamespace(YOLO=lambda path: lambda image, **kwargs: []),
+    )
+    detector = EmergencyVehicleDetector(weights)
+
+    with pytest.raises(ValueError, match=message):
+        detector.detect(
+            np.zeros((10, 10, 3)), confidence=confidence, image_size=image_size
+        )
 
 
 def test_detector_reports_missing_emergency_weights_without_fallback(tmp_path):
