@@ -1,5 +1,6 @@
-const CLASS_NAMES = ["Ambulance", "Dutch police", "Fire brigade", "Regular vehicle"];
-const COLORS = ["#e23b36", "#2976e8", "#f0a52b", "#37a66a"];
+const CLASS_NAMES = ["Ambulance", "Politie", "Brandweer", "Auto"];
+const CLASS_TABS = [{ id: 3, name: "Auto" }, { id: 1, name: "Politie" }, { id: 0, name: "Ambulance" }, { id: 2, name: "Brandweer" }];
+const COLORS = ["#e3b51b", "#2876d2", "#d83b36", "#7d8582"];
 const canvas = document.getElementById("canvas");
 const context = canvas.getContext("2d");
 const image = new Image();
@@ -8,6 +9,7 @@ const imagePicker = document.getElementById("image-list");
 const classPicker = document.getElementById("class-picker");
 const defaultClassPicker = document.getElementById("default-class");
 const modelPicker = document.getElementById("model-picker");
+const testClassPicker = document.getElementById("test-class-picker");
 const statusText = document.getElementById("status");
 const emptyState = document.getElementById("empty-state");
 const gallery = document.getElementById("gallery");
@@ -17,8 +19,12 @@ let galleryImages = [];
 let selectedGalleryNames = new Set();
 let currentIndex = -1;
 let currentSplit = "train";
+let currentClassId = 3;
 let annotationBoxes = [];
 let testDetections = [];
+let testId = "";
+let pendingFiles = [];
+let importCheck = [];
 let selectedBox = -1;
 let mode = "annotate";
 let dirty = false;
@@ -26,6 +32,8 @@ let drag = null;
 let batchRunning = false;
 let imageLoadSequence = 0;
 let navigationPending = false;
+let latestTraining = {};
+let evaluationJobId = "";
 
 function setStatus(message, kind = "") {
   statusText.textContent = message;
@@ -52,7 +60,16 @@ function currentName() {
 }
 
 function imageURL(name = currentName(), split = currentSplit) {
+  if (mode === "test" && testId) return `/api/test-image?testId=${encodeURIComponent(testId)}&v=${Date.now()}`;
   return `/api/image?split=${encodeURIComponent(split)}&name=${encodeURIComponent(name)}&v=${Date.now()}`;
+}
+
+function activeBoxes() {
+  return mode === "test" ? testDetections : annotationBoxes;
+}
+
+function activeClassId() {
+  return Number(mode === "test" ? testClassPicker.value : classPicker.value);
 }
 
 function pixelBox(box, targetCanvas = canvas) {
@@ -72,13 +89,13 @@ function drawBoxes(boxes, testing = false) {
     const rect = pixelBox(box);
     const classId = Number.isInteger(box.classId) ? box.classId : 3;
     const color = COLORS[classId] || COLORS[3];
-    context.lineWidth = index === selectedBox && !testing ? 4 : 3;
+    context.lineWidth = index === selectedBox ? 4 : 3;
     context.strokeStyle = color;
     context.fillStyle = `${color}24`;
     context.fillRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
     context.strokeRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
     const name = testing
-      ? `${box.name} ${Number(box.confidence).toFixed(2)}`
+      ? `${box.name || CLASS_NAMES[classId]}${Number.isFinite(Number(box.confidence)) ? ` ${Number(box.confidence).toFixed(2)}` : ""}`
       : CLASS_NAMES[classId];
     context.font = "bold 16px Segoe UI, Arial";
     const labelWidth = context.measureText(name).width + 12;
@@ -108,8 +125,9 @@ function canvasPoint(event) {
 }
 
 function boxAt(point) {
-  for (let index = annotationBoxes.length - 1; index >= 0; index -= 1) {
-    const rect = pixelBox(annotationBoxes[index]);
+  const boxes = activeBoxes();
+  for (let index = boxes.length - 1; index >= 0; index -= 1) {
+    const rect = pixelBox(boxes[index]);
     if (point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom) {
       return index;
     }
@@ -266,7 +284,7 @@ function renderProgress(progress) {
 async function refreshGallery() {
   const split = encodeURIComponent(currentSplit);
   const [galleryResult, progress] = await Promise.all([
-    requestJSON(`/api/gallery?split=${split}`),
+    requestJSON(`/api/gallery?split=${split}&classId=${currentClassId}`),
     requestJSON(`/api/progress?split=${split}`),
   ]);
   galleryImages = galleryResult.images;
@@ -277,8 +295,128 @@ async function refreshGallery() {
   renderProgress(progress);
 }
 
+function statCard(title, value) {
+  const card = document.createElement("div");
+  card.className = "stat-card";
+  const label = document.createElement("span");
+  label.textContent = title;
+  const amount = document.createElement("strong");
+  amount.textContent = String(value);
+  card.append(label, amount);
+  return card;
+}
+
+async function refreshStats() {
+  const [stats, splits] = await Promise.all([
+    requestJSON("/api/stats"),
+    requestJSON("/api/splits"),
+  ]);
+  const overall = document.getElementById("overall-stats");
+  overall.replaceChildren(
+    statCard("Imported", stats.overall.totalImportedImages),
+    statCard("Reviewed", stats.overall.manuallyReviewedImages),
+    statCard("Ready for training", stats.overall.readyForTrainingImages),
+    statCard("Train / val / test", `${stats.overall.trainingImages} / ${stats.overall.validationImages} / ${stats.overall.testingImages}`),
+    statCard("Bounding boxes", stats.overall.totalBoundingBoxes),
+    statCard("Completion", `${stats.overall.annotationCompletionPercent}%`),
+  );
+  const classes = document.getElementById("class-stats");
+  classes.replaceChildren();
+  stats.classes.forEach((item) => {
+    const card = document.createElement("article");
+    card.className = `class-stat class-${item.classId}`;
+    const heading = document.createElement("strong");
+    heading.textContent = CLASS_TABS.find((tab) => tab.id === item.classId).name;
+    card.append(heading);
+    card.append(
+      statCard("Imported", item.totalImportedImages),
+      statCard("Annotated / unannotated", `${item.annotatedImages} / ${item.unannotatedImages}`),
+      statCard("Manually reviewed", item.manuallyReviewedImages),
+      statCard("Ready for training", item.readyForTrainingImages),
+      statCard("Train / val / test", `${item.trainingImages} / ${item.validationImages} / ${item.testingImages}`),
+      statCard("Boxes", item.totalBoundingBoxes),
+      statCard("Completion", `${item.annotationCompletionPercent}%`),
+    );
+    classes.append(card);
+  });
+  document.getElementById("train-ratio").value = Math.round(splits.ratios.train * 100);
+  document.getElementById("val-ratio").value = Math.round(splits.ratios.val * 100);
+  document.getElementById("test-ratio").value = Math.round(splits.ratios.test * 100);
+}
+
+function showUploadPreview() {
+  const preview = document.getElementById("upload-preview");
+  preview.querySelectorAll("img").forEach((item) => URL.revokeObjectURL(item.src));
+  preview.replaceChildren();
+  pendingFiles.forEach((file, index) => {
+    const row = document.createElement("div");
+    row.className = "upload-file";
+    const thumbnail = document.createElement("img");
+    thumbnail.src = URL.createObjectURL(file);
+    thumbnail.alt = "";
+    const name = document.createElement("span");
+    name.textContent = file.webkitRelativePath || file.name;
+    const result = importCheck[index];
+    const state = document.createElement("span");
+    state.className = result ? `upload-result ${result.status}` : "upload-result";
+    state.textContent = result
+      ? result.status === "duplicate"
+        ? `Duplicate of ${result.duplicateOf}`
+        : result.status === "error" ? result.error : "Ready"
+      : "Not checked";
+    row.append(thumbnail, name, state);
+    preview.append(row);
+  });
+  document.getElementById("upload-summary").textContent =
+    pendingFiles.length ? `${pendingFiles.length} image(s) selected for ${CLASS_TABS.find((tab) => tab.id === currentClassId).name}.` : "No files selected.";
+}
+
+function setPendingFiles(files) {
+  pendingFiles = [...files];
+  importCheck = [];
+  showUploadPreview();
+  document.getElementById("import-images").disabled = pendingFiles.length === 0;
+}
+
+async function checkImport() {
+  if (!pendingFiles.length) return;
+  const form = new FormData();
+  pendingFiles.forEach((file) => form.append("files", file, file.webkitRelativePath || file.name));
+  const result = await requestJSON("/api/import/check", { method: "POST", body: form });
+  importCheck = result.results;
+  showUploadPreview();
+  const ready = importCheck.filter((item) => item.status === "ready").length;
+  const duplicates = importCheck.filter((item) => item.status === "duplicate").length;
+  document.getElementById("upload-summary").textContent = `${ready} ready · ${duplicates} duplicate(s) · ${importCheck.length - ready - duplicates} invalid.`;
+  document.getElementById("import-images").disabled = ready === 0;
+}
+
+async function importReadyFiles() {
+  if (!importCheck.length) await checkImport();
+  const readyFiles = pendingFiles.filter((file, index) => importCheck[index]?.status === "ready");
+  if (!readyFiles.length) return;
+  const ratios = {
+    train: Number(document.getElementById("train-ratio").value) / 100,
+    val: Number(document.getElementById("val-ratio").value) / 100,
+    test: Number(document.getElementById("test-ratio").value) / 100,
+  };
+  const form = new FormData();
+  form.append("classId", String(currentClassId));
+  form.append("ratios", JSON.stringify(ratios));
+  readyFiles.forEach((file) => form.append("files", file, file.webkitRelativePath || file.name));
+  const result = await requestJSON("/api/import", { method: "POST", body: form });
+  const imported = result.results.filter((item) => item.status === "imported").length;
+  const duplicates = result.results.filter((item) => item.status === "duplicate").length;
+  setStatus(`Imported ${imported}; skipped ${duplicates} duplicate(s).`, "success");
+  pendingFiles = [];
+  importCheck = [];
+  showUploadPreview();
+  document.getElementById("import-images").disabled = true;
+  await Promise.all([loadImages(), refreshStats()]);
+}
+
 async function loadImages(keepName = "") {
-  const data = await requestJSON(`/api/images?split=${encodeURIComponent(currentSplit)}`);
+  const data = await requestJSON(`/api/images?split=${encodeURIComponent(currentSplit)}&classId=${currentClassId}`);
   images = data.images;
   imagePicker.replaceChildren(...images.map((name) => {
     const option = document.createElement("option");
@@ -301,7 +439,7 @@ async function loadImages(keepName = "") {
     imagePicker.value = images[currentIndex];
     await loadCurrentImage();
   }
-  await refreshGallery();
+  await Promise.all([refreshGallery(), refreshStats()]);
 }
 
 async function loadCurrentImage() {
@@ -319,6 +457,8 @@ async function loadCurrentImage() {
   );
   if (sequence !== imageLoadSequence || currentSplit !== split || currentName() !== filename) return;
   annotationBoxes = labels.boxes;
+  defaultClassPicker.value = String(labels.sourceClass);
+  classPicker.value = defaultClassPicker.value;
   image.onload = () => {
     if (sequence !== imageLoadSequence) return;
     canvas.width = image.naturalWidth;
@@ -356,7 +496,7 @@ async function saveDraft() {
   });
   dirty = false;
   setStatus(`Saved ${result.boxes.length} box${result.boxes.length === 1 ? "" : "es"} as a draft.`, "success");
-  await refreshGallery();
+  await Promise.all([refreshGallery(), refreshStats()]);
 }
 
 async function approveNames(names) {
@@ -390,7 +530,7 @@ async function approveCurrent() {
   } else if (result.skippedInvalid.includes(currentName())) {
     setStatus("The existing label is invalid. Correct it in the editor and explicitly overwrite to repair it.", "error");
   }
-  await refreshGallery();
+  await Promise.all([refreshGallery(), refreshStats()]);
 }
 
 async function handleUnsavedChanges() {
@@ -425,7 +565,7 @@ async function suggestCurrentImage() {
           : `${result.boxes.length} vehicle box${result.boxes.length === 1 ? "" : "es"} saved as a draft.`,
       result.skipped || result.noVehicleDetected ? "" : "success",
     );
-    await refreshGallery();
+    await Promise.all([refreshGallery(), refreshStats()]);
   } catch (error) {
     setStatus(error.message, "error");
   }
@@ -492,18 +632,198 @@ async function suggestFolder() {
 }
 
 async function testModel() {
+  if (!testId && currentIndex < 0) {
+    setStatus("Upload a test image or select an image from the gallery.", "error");
+    return;
+  }
   setStatus("Running detection…");
   try {
+    const option = modelPicker.options[modelPicker.selectedIndex];
     const result = await postJSON("/api/test", {
-      split: currentSplit,
-      name: currentName(),
-      model: modelPicker.value,
+      ...(testId ? { testId } : { split: currentSplit, name: currentName() }),
+      model: option.dataset.kind,
+      checkpointId: modelPicker.value,
+      confidence: Number(document.getElementById("confidence").value),
     });
     testDetections = result.detections;
+    selectedBox = -1;
     redraw();
+    document.getElementById("save-candidate").disabled = false;
     setStatus(`${testDetections.length} detections returned.`, "success");
   } catch (error) {
     setStatus(error.message, "error");
+  }
+}
+
+async function uploadTestImage(file) {
+  const form = new FormData();
+  form.append("image", file, file.name);
+  const result = await requestJSON("/api/test-upload", { method: "POST", body: form });
+  testId = result.testId;
+  testDetections = [];
+  selectedBox = -1;
+  testClassPicker.value = String(currentClassId);
+  setMode("test");
+  image.onload = () => {
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    emptyState.classList.add("hidden");
+    redraw();
+  };
+  image.onerror = () => {
+    emptyState.textContent = "The uploaded test image could not be opened.";
+    emptyState.classList.remove("hidden");
+  };
+  image.src = `/api/test-image?testId=${encodeURIComponent(testId)}&v=${Date.now()}`;
+  document.getElementById("image-count").textContent = `Test image · ${result.filename}`;
+  document.getElementById("save-candidate").disabled = true;
+  setStatus("Test image ready. Choose a checkpoint and run detection.");
+}
+
+async function compareModels() {
+  const checkpointIds = [...document.getElementById("compare-checkpoints").selectedOptions].map((item) => item.value);
+  if (!checkpointIds.length) {
+    setStatus("Select at least one checkpoint to compare.", "error");
+    return;
+  }
+  const result = await postJSON("/api/test-compare", {
+    ...(testId ? { testId } : { split: currentSplit, name: currentName() }),
+    checkpointIds,
+    confidence: Number(document.getElementById("confidence").value),
+  });
+  const container = document.getElementById("evaluation-results");
+  container.replaceChildren();
+  result.results.forEach((item) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = `${item.name}: ${item.detections.length} detection(s)`;
+    button.addEventListener("click", () => {
+      testDetections = item.detections;
+      selectedBox = -1;
+      redraw();
+      document.getElementById("save-candidate").disabled = false;
+      setStatus(`Showing ${item.name}. Correct the boxes and save as a candidate.`);
+    });
+    container.append(button);
+  });
+}
+
+async function saveCandidate() {
+  if (!testId) {
+    setStatus("Upload a test image before saving a candidate.", "error");
+    return;
+  }
+  const form = new FormData();
+  form.append("testId", testId);
+  form.append("classId", String(currentClassId));
+  form.append("boxes", JSON.stringify(testDetections));
+  const result = await requestJSON("/api/candidate", { method: "POST", body: form });
+  setStatus(`Saved candidate ${result.candidateId}; it is not part of any dataset split.`, "success");
+  await refreshCandidates();
+}
+
+async function refreshCandidates() {
+  const { candidates } = await requestJSON("/api/candidates");
+  const list = document.getElementById("candidate-list");
+  list.replaceChildren();
+  candidates.forEach((item) => {
+    const row = document.createElement("div");
+    row.className = "candidate-row";
+    row.textContent = `${item.candidateId} · ${CLASS_TABS.find((tab) => tab.id === item.classId)?.name || "Unknown class"} · ${item.boxCount} box(es) · ${item.createdAt || ""}`;
+    list.append(row);
+  });
+  if (!candidates.length) list.textContent = "No candidates saved yet.";
+}
+
+function addMetric(container, label, value) {
+  const display = value === undefined || value === null || value === "" ? "—" :
+    typeof value === "number" ? value.toFixed(3) : String(value);
+  container.append(statCard(label, display));
+}
+
+function renderTraining(state) {
+  latestTraining = state;
+  const status = state.status || "idle";
+  const current = Number(state.epoch || 0);
+  const total = Number(state.epochs || 0);
+  document.getElementById("training-state").textContent =
+    `${status}${state.jobId ? ` · job ${state.jobId}` : ""}${total ? ` · epoch ${current}/${total}` : ""}` +
+    `${state.remainingSeconds ? ` · about ${Math.ceil(state.remainingSeconds / 60)} min remaining` : ""}`;
+  const progress = document.getElementById("training-progress");
+  progress.value = total ? Math.min(1, current / total) : 0;
+  const metrics = document.getElementById("training-metrics");
+  metrics.replaceChildren();
+  addMetric(metrics, "Train loss", state.trainLoss);
+  addMetric(metrics, "Validation loss", state.validationLoss);
+  addMetric(metrics, "Precision", state.precision);
+  addMetric(metrics, "Recall", state.recall);
+  addMetric(metrics, "mAP50", state.map50);
+  addMetric(metrics, "mAP50–95", state.map50_95);
+  document.getElementById("training-logs").textContent = state.logs || "";
+  const active = ["starting", "running", "stopping"].includes(status);
+  document.getElementById("start-training").disabled = active;
+  document.getElementById("stop-training").disabled = !active;
+  document.getElementById("resume-training").disabled = !(status === "stopped" && state.lastCheckpoint);
+}
+
+async function refreshTraining() {
+  const previous = latestTraining.status;
+  const state = await requestJSON("/api/training");
+  renderTraining(state);
+  if (state.status === "completed" && previous !== "completed") {
+    await loadCheckpoints();
+  }
+}
+
+function renderEvaluation(result) {
+  const container = document.getElementById("evaluation-results");
+  container.replaceChildren();
+  if (!result || !result.perClass) return;
+  const summary = document.createElement("p");
+  summary.textContent = `Phase ${result.phase} · ${result.split} · precision ${Number(result.precision).toFixed(3)} · recall ${Number(result.recall).toFixed(3)} · mAP50 ${Number(result.map50).toFixed(3)} · mAP50–95 ${Number(result.map50_95).toFixed(3)}`;
+  container.append(summary);
+  const table = document.createElement("table");
+  const header = document.createElement("tr");
+  ["Class", "Precision", "Recall", "mAP50", "mAP50–95"].forEach((value) => {
+    const cell = document.createElement("th");
+    cell.textContent = value;
+    header.append(cell);
+  });
+  table.append(header);
+  Object.entries(result.perClass).forEach(([name, scores]) => {
+    const row = document.createElement("tr");
+    [name, scores.precision, scores.recall, scores.map50, scores.map50_95].forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = typeof value === "number" ? value.toFixed(3) : value ?? "n/a";
+      row.append(cell);
+    });
+    table.append(row);
+  });
+  container.append(table);
+  if (result.confusionMatrix) {
+    const matrix = document.createElement("img");
+    matrix.alt = "Evaluation confusion matrix";
+    matrix.src = `/api/evaluation-image?path=${encodeURIComponent(result.confusionMatrix)}`;
+    container.append(matrix);
+  }
+}
+
+async function pollEvaluation() {
+  while (evaluationJobId) {
+    const state = await requestJSON(`/api/evaluation?jobId=${encodeURIComponent(evaluationJobId)}`);
+    document.getElementById("evaluation-results").textContent =
+      state.status === "running" || state.status === "starting" ? "Evaluation running…" :
+        state.status === "failed" ? state.error || "Evaluation failed." : "";
+    if (state.status === "completed") {
+      renderEvaluation(state.result);
+      evaluationJobId = "";
+      return;
+    }
+    if (state.status === "failed") {
+      evaluationJobId = "";
+      return;
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 1200));
   }
 }
 
@@ -511,12 +831,27 @@ function setMode(nextMode) {
   mode = nextMode;
   document.getElementById("annotate-tab").classList.toggle("active", mode === "annotate");
   document.getElementById("test-tab").classList.toggle("active", mode === "test");
-  document.querySelectorAll(".annotate-controls").forEach((element) => {
+  document.getElementById("training-tab").classList.toggle("active", mode === "training");
+  document.getElementById("training-panel").classList.toggle("hidden", mode !== "training");
+  document.getElementById("class-tabs").classList.toggle("hidden", mode !== "annotate");
+  document.querySelectorAll(".workspace > .toolbar.annotate-controls").forEach((element) => {
     element.classList.toggle("hidden", mode !== "annotate");
   });
-  document.getElementById("test-controls").classList.toggle("hidden", mode !== "test");
+  document.querySelectorAll(".annotate-controls:not(.workspace > .toolbar)").forEach((element) => {
+    element.classList.toggle("hidden", mode !== "annotate");
+  });
+  document.querySelector(".workspace").classList.toggle("hidden", mode === "training");
+  document.querySelectorAll(".annotate-controls").forEach((element) => {
+    if (!element.closest(".workspace")) element.classList.toggle("hidden", mode !== "annotate");
+  });
+  document.querySelectorAll(".test-controls").forEach((element) => {
+    element.classList.toggle("hidden", mode !== "test");
+  });
   selectedBox = -1;
   redraw();
+  if (mode === "annotate" && currentIndex >= 0) {
+    loadCurrentImage().catch((error) => setStatus(error.message, "error"));
+  }
 }
 
 async function openImage(name) {
@@ -564,16 +899,28 @@ async function skipImage() {
   await loadCurrentImage();
 }
 
+async function nextUnreviewed() {
+  const pending = galleryImages.filter((item) => !item.reviewed);
+  const next = pending.find((item) => images.indexOf(item.filename) > currentIndex) || pending[0];
+  if (!next) {
+    setStatus("Every image in this class and split is manually reviewed.", "success");
+    return;
+  }
+  await openImage(next.filename);
+}
+
 canvas.addEventListener("pointerdown", (event) => {
-  if (mode !== "annotate" || currentIndex < 0) return;
+  if (mode !== "annotate" && !(mode === "test" && testId)) return;
+  if (mode === "annotate" && currentIndex < 0) return;
   const point = canvasPoint(event);
+  const boxes = activeBoxes();
   const hit = boxAt(point);
   if (hit >= 0) {
     selectedBox = hit;
-    const rect = pixelBox(annotationBoxes[hit]);
+    const rect = pixelBox(boxes[hit]);
     const resizing = Math.abs(point.x - rect.right) < 14 && Math.abs(point.y - rect.bottom) < 14;
-    drag = { type: resizing ? "resize" : "move", index: hit, start: point, original: { ...annotationBoxes[hit] } };
-    classPicker.value = String(annotationBoxes[hit].classId);
+    drag = { type: resizing ? "resize" : "move", index: hit, start: point, original: { ...boxes[hit] } };
+    (mode === "test" ? testClassPicker : classPicker).value = String(boxes[hit].classId);
   } else {
     selectedBox = -1;
     drag = { type: "draw", start: point };
@@ -585,21 +932,22 @@ canvas.addEventListener("pointerdown", (event) => {
 canvas.addEventListener("pointermove", (event) => {
   if (!drag) return;
   const point = canvasPoint(event);
+  const boxes = activeBoxes();
   if (drag.type === "draw") {
     redraw();
     const left = Math.min(drag.start.x, point.x);
     const top = Math.min(drag.start.y, point.y);
-    context.strokeStyle = COLORS[Number(classPicker.value)];
+    context.strokeStyle = COLORS[activeClassId()];
     context.lineWidth = 2;
     context.strokeRect(left, top, Math.abs(point.x - drag.start.x), Math.abs(point.y - drag.start.y));
   } else if (drag.type === "move") {
     const dx = (point.x - drag.start.x) / canvas.width;
     const dy = (point.y - drag.start.y) / canvas.height;
     const original = drag.original;
-    const box = annotationBoxes[drag.index];
+    const box = boxes[drag.index];
     box.x = Math.max(original.width / 2, Math.min(1 - original.width / 2, original.x + dx));
     box.y = Math.max(original.height / 2, Math.min(1 - original.height / 2, original.y + dy));
-    dirty = true;
+    if (mode === "annotate") dirty = true;
     redraw();
   } else {
     const original = drag.original;
@@ -608,8 +956,10 @@ canvas.addEventListener("pointermove", (event) => {
     rect.bottom = point.y;
     const resized = normalizedBox(rect, original.classId);
     if (resized.width > 0 && resized.height > 0) {
-      annotationBoxes[drag.index] = resized;
-      dirty = true;
+      boxes[drag.index] = mode === "test"
+        ? { ...resized, name: CLASS_NAMES[resized.classId], confidence: original.confidence }
+        : resized;
+      if (mode === "annotate") dirty = true;
     }
     redraw();
   }
@@ -621,15 +971,19 @@ canvas.addEventListener("pointerup", (event) => {
   if (drag.type === "draw") {
     const created = normalizedBox(
       { left: drag.start.x, top: drag.start.y, right: point.x, bottom: point.y },
-      Number(classPicker.value),
+      activeClassId(),
     );
     if (created.width * canvas.width >= 6 && created.height * canvas.height >= 6) {
-      annotationBoxes.push(created);
-      selectedBox = annotationBoxes.length - 1;
-      dirty = true;
+      const boxes = activeBoxes();
+      boxes.push(mode === "test" ? { ...created, name: CLASS_NAMES[created.classId] } : created);
+      selectedBox = boxes.length - 1;
+      if (mode === "annotate") dirty = true;
     }
   } else if (drag.type === "move") {
-    annotationBoxes[drag.index].classId = Number(classPicker.value);
+    const boxes = activeBoxes();
+    boxes[drag.index].classId = activeClassId();
+    if (mode === "test") boxes[drag.index].name = CLASS_NAMES[boxes[drag.index].classId];
+    else dirty = true;
   }
   drag = null;
   redraw();
@@ -638,6 +992,119 @@ canvas.addEventListener("pointerup", (event) => {
 document.getElementById("auto-label").addEventListener("click", suggestCurrentImage);
 document.getElementById("auto-label-folder").addEventListener("click", suggestFolder);
 document.getElementById("test-image").addEventListener("click", testModel);
+document.getElementById("compare-models").addEventListener("click", () => {
+  compareModels().catch((error) => setStatus(error.message, "error"));
+});
+document.getElementById("save-candidate").addEventListener("click", () => {
+  saveCandidate().catch((error) => setStatus(error.message, "error"));
+});
+document.getElementById("delete-test-box").addEventListener("click", () => {
+  if (selectedBox < 0 || !testId) return;
+  testDetections.splice(selectedBox, 1);
+  selectedBox = -1;
+  redraw();
+});
+document.getElementById("test-upload").addEventListener("change", (event) => {
+  const [file] = event.target.files;
+  if (file) uploadTestImage(file).catch((error) => setStatus(error.message, "error"));
+});
+document.getElementById("image-upload").addEventListener("change", (event) => setPendingFiles(event.target.files));
+document.getElementById("folder-upload").addEventListener("change", (event) => setPendingFiles(event.target.files));
+document.getElementById("check-import").addEventListener("click", () => {
+  checkImport().catch((error) => setStatus(error.message, "error"));
+});
+document.getElementById("import-images").addEventListener("click", () => {
+  importReadyFiles().catch((error) => setStatus(error.message, "error"));
+});
+const dropZone = document.getElementById("drop-zone");
+dropZone.addEventListener("dragover", (event) => {
+  event.preventDefault();
+  dropZone.classList.add("dragging");
+});
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragging"));
+dropZone.addEventListener("drop", (event) => {
+  event.preventDefault();
+  dropZone.classList.remove("dragging");
+  if (event.dataTransfer.files.length) setPendingFiles(event.dataTransfer.files);
+});
+document.getElementById("save-ratios").addEventListener("click", async () => {
+  const ratios = {
+    train: Number(document.getElementById("train-ratio").value),
+    val: Number(document.getElementById("val-ratio").value),
+    test: Number(document.getElementById("test-ratio").value),
+  };
+  if (Object.values(ratios).some((value) => !Number.isFinite(value)) ||
+      Object.values(ratios).reduce((sum, value) => sum + value, 0) !== 100) {
+    setStatus("Train, validation, and test percentages must add up to 100.", "error");
+    return;
+  }
+  try {
+    await postJSON("/api/splits", { ratios: Object.fromEntries(
+      Object.entries(ratios).map(([key, value]) => [key, value / 100]),
+    ) });
+    setStatus("Split ratios saved. Existing image assignments were preserved.", "success");
+  } catch (error) {
+    setStatus(error.message, "error");
+  }
+});
+document.getElementById("start-training").addEventListener("click", async () => {
+  try {
+    const result = await postJSON("/api/training/start", {
+      baseModel: document.getElementById("base-model").value,
+      startingCheckpoint: document.getElementById("starting-checkpoint").value,
+      phase: Number(document.getElementById("training-phase").value),
+      epochs: Number(document.getElementById("epochs").value),
+      batchSize: Number(document.getElementById("batch-size").value),
+      imageSize: Number(document.getElementById("image-size").value),
+      device: document.getElementById("training-device").value,
+      patience: Number(document.getElementById("patience").value),
+    });
+    setStatus(`Training job ${result.jobId} started.`, "success");
+    await refreshTraining();
+  } catch (error) {
+    setStatus(error.message, "error");
+  }
+});
+document.getElementById("stop-training").addEventListener("click", async () => {
+  try {
+    await postJSON("/api/training/stop", { jobId: latestTraining.jobId });
+    await refreshTraining();
+  } catch (error) {
+    setStatus(error.message, "error");
+  }
+});
+document.getElementById("resume-training").addEventListener("click", async () => {
+  try {
+    const result = await postJSON("/api/training/resume", {
+      jobId: latestTraining.jobId,
+      baseModel: document.getElementById("base-model").value,
+      startingCheckpoint: document.getElementById("starting-checkpoint").value,
+      epochs: Number(document.getElementById("epochs").value),
+      batchSize: Number(document.getElementById("batch-size").value),
+      imageSize: Number(document.getElementById("image-size").value),
+      device: document.getElementById("training-device").value,
+      patience: Number(document.getElementById("patience").value),
+    });
+    setStatus(`Resume job ${result.jobId} started.`, "success");
+    await refreshTraining();
+  } catch (error) {
+    setStatus(error.message, "error");
+  }
+});
+document.getElementById("run-evaluation").addEventListener("click", async () => {
+  try {
+    const result = await postJSON("/api/evaluate", {
+      checkpointId: document.getElementById("evaluation-checkpoint").value,
+      phase: Number(document.getElementById("evaluation-phase").value),
+      split: document.getElementById("evaluation-split").value,
+      device: document.getElementById("evaluation-device").value,
+    });
+    evaluationJobId = result.jobId;
+    await pollEvaluation();
+  } catch (error) {
+    document.getElementById("evaluation-results").textContent = error.message;
+  }
+});
 document.getElementById("save-draft").addEventListener("click", () => {
   saveDraft().catch((error) => setStatus(error.message, "error"));
 });
@@ -646,9 +1113,9 @@ document.getElementById("approve-current").addEventListener("click", () => {
 });
 document.getElementById("delete-box").addEventListener("click", () => {
   if (selectedBox < 0) return;
-  annotationBoxes.splice(selectedBox, 1);
+  activeBoxes().splice(selectedBox, 1);
   selectedBox = -1;
-  dirty = true;
+  if (mode === "annotate") dirty = true;
   redraw();
 });
 document.getElementById("clear-selection").addEventListener("click", () => {
@@ -664,7 +1131,7 @@ document.getElementById("approve-selected").addEventListener("click", async () =
     const result = await approveNames(names);
     const finished = new Set([...result.approved, ...result.alreadyApproved]);
     selectedGalleryNames = new Set(names.filter((name) => !finished.has(name)));
-    await refreshGallery();
+    await Promise.all([refreshGallery(), refreshStats()]);
   } catch (error) {
     setStatus(error.message, "error");
   }
@@ -676,17 +1143,27 @@ classPicker.addEventListener("change", () => {
   dirty = true;
   redraw();
 });
+testClassPicker.addEventListener("change", () => {
+  if (selectedBox < 0 || !testDetections[selectedBox]) return;
+  testDetections[selectedBox].classId = Number(testClassPicker.value);
+  testDetections[selectedBox].name = CLASS_NAMES[testDetections[selectedBox].classId];
+  redraw();
+});
 defaultClassPicker.addEventListener("change", () => {
   if (selectedBox < 0) classPicker.value = defaultClassPicker.value;
 });
 imagePicker.addEventListener("change", () => {
   const nextIndex = images.indexOf(imagePicker.value);
+  testId = "";
   handleUnsavedChanges()
     .then(() => { currentIndex = nextIndex; return loadCurrentImage(); })
     .catch((error) => setStatus(error.message, "error"));
 });
 document.getElementById("previous").addEventListener("click", () => navigateImage(-1));
 document.getElementById("next").addEventListener("click", () => navigateImage(1));
+document.getElementById("next-unreviewed").addEventListener("click", () => {
+  nextUnreviewed().catch((error) => setStatus(error.message, "error"));
+});
 splitPicker.addEventListener("change", async () => {
   try {
     await handleUnsavedChanges();
@@ -699,6 +1176,66 @@ splitPicker.addEventListener("change", async () => {
 });
 document.getElementById("annotate-tab").addEventListener("click", () => setMode("annotate"));
 document.getElementById("test-tab").addEventListener("click", () => setMode("test"));
+document.getElementById("training-tab").addEventListener("click", () => setMode("training"));
+document.querySelectorAll(".class-tab").forEach((button) => {
+  button.addEventListener("click", async () => {
+    if (dirty) await handleUnsavedChanges();
+    currentClassId = Number(button.dataset.classId);
+    document.querySelectorAll(".class-tab").forEach((tab) => tab.classList.toggle("active", tab === button));
+    defaultClassPicker.value = String(currentClassId);
+    classPicker.value = String(currentClassId);
+    document.getElementById("upload-class-name").textContent = button.textContent;
+    selectedGalleryNames.clear();
+    await loadImages();
+  });
+});
+async function loadCheckpoints() {
+  const { checkpoints } = await requestJSON("/api/checkpoints");
+  const selects = [modelPicker, document.getElementById("starting-checkpoint"), document.getElementById("compare-checkpoints")];
+  selects.forEach((select) => select.replaceChildren());
+  const evaluationSelect = document.getElementById("evaluation-checkpoint");
+  evaluationSelect.replaceChildren();
+  checkpoints.forEach((checkpoint) => {
+    [modelPicker, document.getElementById("starting-checkpoint"), document.getElementById("compare-checkpoints")].forEach((select) => {
+      const option = document.createElement("option");
+      option.value = checkpoint.id;
+      option.textContent = checkpoint.name;
+      option.dataset.kind = checkpoint.kind;
+      select.append(option);
+    });
+    if (checkpoint.kind === "trained") {
+      const option = document.createElement("option");
+      option.value = checkpoint.id;
+      option.textContent = checkpoint.name;
+      if (checkpoint.phase) option.dataset.phase = String(checkpoint.phase);
+      evaluationSelect.append(option);
+    }
+  });
+  modelPicker.value = "base:yolo11n.pt";
+  document.getElementById("starting-checkpoint").value = "base:yolo11n.pt";
+  document.getElementById("compare-checkpoints").selectedIndex = -1;
+}
+modelPicker.addEventListener("change", () => {
+  const selected = modelPicker.options[modelPicker.selectedIndex];
+  if (selected && selected.value.startsWith("base:")) {
+    document.getElementById("starting-checkpoint").value = selected.value;
+    document.getElementById("base-model").value = selected.value.slice(5);
+  }
+});
+document.getElementById("starting-checkpoint").addEventListener("change", () => {
+  const selected = document.getElementById("starting-checkpoint");
+  if (selected.value.startsWith("base:")) {
+    document.getElementById("base-model").value = selected.value.slice(5);
+  }
+});
+document.getElementById("base-model").addEventListener("change", (event) => {
+  const starting = document.getElementById("starting-checkpoint");
+  if (starting.value.startsWith("base:")) starting.value = `base:${event.target.value}`;
+});
+document.getElementById("evaluation-checkpoint").addEventListener("change", (event) => {
+  const option = event.target.options[event.target.selectedIndex];
+  if (option?.dataset.phase) document.getElementById("evaluation-phase").value = option.dataset.phase;
+});
 
 document.addEventListener("keydown", (event) => {
   const target = event.target;
@@ -729,12 +1266,17 @@ document.addEventListener("keydown", (event) => {
 
 async function initialize() {
   try {
-    const status = await requestJSON("/api/status");
-    document.getElementById("trained-option").disabled = !status.trainedModelAvailable;
-    if (!status.trainedModelAvailable) {
-      modelPicker.options[1].textContent = "Emergency-vehicle model (not trained yet)";
-    }
-    await loadImages();
+    await requestJSON("/api/status");
+    await Promise.all([
+      loadCheckpoints(),
+      loadImages(),
+      refreshStats(),
+      refreshTraining(),
+      refreshCandidates(),
+    ]);
+    window.setInterval(() => {
+      refreshTraining().catch((error) => setStatus(error.message, "error"));
+    }, 1500);
   } catch (error) {
     emptyState.textContent = error.message;
     setStatus(error.message, "error");

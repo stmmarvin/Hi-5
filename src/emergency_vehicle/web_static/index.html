@@ -26,7 +26,51 @@
     <nav class="tabs" aria-label="Tool mode">
       <button class="tab active" id="annotate-tab" type="button">Correct labels</button>
       <button class="tab" id="test-tab" type="button">Test a model</button>
+      <button class="tab" id="training-tab" type="button">Training & evaluation</button>
     </nav>
+
+    <nav id="class-tabs" class="class-tabs" aria-label="Vehicle class">
+      <button type="button" data-class-id="3" class="class-tab active">Auto</button>
+      <button type="button" data-class-id="1" class="class-tab">Politie</button>
+      <button type="button" data-class-id="0" class="class-tab">Ambulance</button>
+      <button type="button" data-class-id="2" class="class-tab">Brandweer</button>
+    </nav>
+
+    <section id="upload-section" class="upload-section annotate-controls" aria-labelledby="upload-heading">
+      <div>
+        <h2 id="upload-heading">Import images for <span id="upload-class-name">Auto</span></h2>
+        <p class="hint">Choose images or a folder, or drop files below. Uploads are suggestions for this class—not confirmed labels.</p>
+      </div>
+      <div id="drop-zone" class="drop-zone" tabindex="0">
+        <label>
+          Images
+          <input id="image-upload" type="file" accept="image/*" multiple>
+        </label>
+        <label>
+          Folder
+          <input id="folder-upload" type="file" accept="image/*" multiple webkitdirectory directory>
+        </label>
+        <button id="check-import" type="button">Check duplicates</button>
+        <button id="import-images" class="primary" type="button" disabled>Import ready images</button>
+        <span id="upload-summary" class="hint">No files selected.</span>
+      </div>
+      <div id="upload-preview" class="upload-preview"></div>
+    </section>
+
+    <section id="stats-section" class="stats-section annotate-controls" aria-labelledby="stats-heading">
+      <div class="gallery-header">
+        <div>
+          <h2 id="stats-heading">Dataset dashboard</h2>
+          <p class="hint">Statistics include reviewed status and fixed train/validation/test assignments.</p>
+        </div>
+        <label>Train % <input id="train-ratio" type="number" min="1" max="98" value="70"></label>
+        <label>Validation % <input id="val-ratio" type="number" min="1" max="98" value="20"></label>
+        <label>Test % <input id="test-ratio" type="number" min="1" max="98" value="10"></label>
+        <button id="save-ratios" type="button">Save split ratios</button>
+      </div>
+      <div id="overall-stats" class="stats-grid"></div>
+      <div id="class-stats" class="stats-grid class-stats"></div>
+    </section>
 
     <section class="workspace">
       <div class="toolbar">
@@ -45,6 +89,7 @@
         <div class="step-buttons">
           <button id="previous" type="button" aria-label="Previous image">← Previous</button>
           <button id="next" type="button">Next →</button>
+          <button id="next-unreviewed" type="button">Next unreviewed</button>
         </div>
       </div>
 
@@ -53,9 +98,9 @@
           Default class for suggestions
           <select id="default-class">
             <option value="0">Ambulance</option>
-            <option value="1">Dutch police</option>
-            <option value="2">Fire brigade</option>
-            <option value="3" selected>Regular vehicle</option>
+            <option value="1">Politie</option>
+            <option value="2">Brandweer</option>
+            <option value="3" selected>Auto</option>
           </select>
         </label>
         <button id="auto-label-folder" class="primary" type="button">Suggest boxes for this split</button>
@@ -68,9 +113,9 @@
           Selected box class
           <select id="class-picker">
             <option value="0">Ambulance</option>
-            <option value="1">Dutch police</option>
-            <option value="2">Fire brigade</option>
-            <option value="3" selected>Regular vehicle</option>
+            <option value="1">Politie</option>
+            <option value="2">Brandweer</option>
+            <option value="3" selected>Auto</option>
           </select>
         </label>
         <button id="delete-box" type="button">Delete selected box</button>
@@ -80,14 +125,29 @@
 
       <div class="toolbar test-controls hidden" id="test-controls">
         <label>
-          Model
-          <select id="model-picker">
-            <option value="pretrained">Pretrained YOLO11 (general vehicles)</option>
-            <option value="trained" id="trained-option">Emergency-vehicle model</option>
-          </select>
+          Test image
+          <input id="test-upload" type="file" accept="image/*">
+        </label>
+        <label>
+          Checkpoint
+          <select id="model-picker"></select>
         </label>
         <button id="test-image" class="primary" type="button">Run detection</button>
-        <span class="hint">The emergency model option becomes available after training.</span>
+        <label>Confidence <input id="confidence" type="number" min="0" max="1" step="0.05" value="0.25"></label>
+        <label>Selected box class
+          <select id="test-class-picker">
+            <option value="0">Ambulance</option><option value="1">Politie</option>
+            <option value="2">Brandweer</option><option value="3">Auto</option>
+          </select>
+        </label>
+        <label>
+          Compare checkpoints
+          <select id="compare-checkpoints" multiple size="3"></select>
+        </label>
+        <button id="compare-models" type="button">Compare</button>
+        <button id="delete-test-box" type="button">Delete selected box</button>
+        <button id="save-candidate" type="button" disabled>Save corrected candidate</button>
+        <span class="hint">Uploaded test images and corrections stay outside the held-out dataset.</span>
       </div>
 
       <div class="canvas-wrap">
@@ -99,6 +159,60 @@
         <span id="image-count">No image selected</span>
         <span id="status" role="status">Ready</span>
       </footer>
+    </section>
+
+    <section id="candidate-section" class="test-controls hidden candidate-section" aria-labelledby="candidate-heading">
+      <h2 id="candidate-heading">Saved correction candidates</h2>
+      <p class="hint">Candidates are stored separately and are never added to training or held-out test data automatically.</p>
+      <div id="candidate-list" class="candidate-list"></div>
+    </section>
+
+    <section id="training-panel" class="training-panel hidden" aria-labelledby="training-heading">
+      <h2 id="training-heading">Progressive training</h2>
+      <p class="hint">Training starts only when requested. Each phase creates a separate versioned checkpoint and uses manually reviewed annotations only.</p>
+      <div class="training-controls">
+        <label>Base model
+          <select id="base-model"><option value="yolo11n.pt">YOLO11n</option><option value="yolo11s.pt">YOLO11s</option></select>
+        </label>
+        <label>Starting checkpoint <select id="starting-checkpoint"></select></label>
+        <label>Phase
+          <select id="training-phase">
+            <option value="1">Phase 1 · Auto</option>
+            <option value="2">Phase 2 · Auto + Politie</option>
+            <option value="3">Phase 3 · + Ambulance</option>
+            <option value="4">Phase 4 · + Brandweer</option>
+          </select>
+        </label>
+        <label>Epochs <input id="epochs" type="number" min="1" max="1000" value="20"></label>
+        <label>Batch size <input id="batch-size" type="number" min="1" max="128" value="16"></label>
+        <label>Image size <input id="image-size" type="number" min="128" max="2048" step="32" value="640"></label>
+        <label>Device
+          <select id="training-device"><option value="auto">Automatic</option><option value="cpu">CPU</option><option value="0">GPU 0</option></select>
+        </label>
+        <label>Early stopping patience <input id="patience" type="number" min="0" max="100" value="5"></label>
+      </div>
+      <div class="step-buttons">
+        <button id="start-training" class="primary" type="button">Start training</button>
+        <button id="stop-training" type="button" disabled>Stop</button>
+        <button id="resume-training" type="button" disabled>Resume latest stopped run</button>
+      </div>
+      <div id="training-state" class="training-state" role="status">No training run yet.</div>
+      <progress id="training-progress" max="1" value="0"></progress>
+      <div id="training-metrics" class="stats-grid"></div>
+      <pre id="training-logs" class="logs"></pre>
+
+      <h3>Evaluate a saved checkpoint</h3>
+      <div class="training-controls">
+        <label>Checkpoint <select id="evaluation-checkpoint"></select></label>
+        <label>Phase <select id="evaluation-phase">
+          <option value="1">Phase 1</option><option value="2">Phase 2</option>
+          <option value="3">Phase 3</option><option value="4">Phase 4</option>
+        </select></label>
+        <label>Split <select id="evaluation-split"><option value="test">Held-out test</option><option value="val">Validation</option></select></label>
+        <label>Device <select id="evaluation-device"><option value="auto">Automatic</option><option value="cpu">CPU</option><option value="0">GPU 0</option></select></label>
+        <button id="run-evaluation" class="primary" type="button">Evaluate</button>
+      </div>
+      <div id="evaluation-results" class="evaluation-results"></div>
     </section>
 
     <section class="progress-section annotate-controls" aria-labelledby="progress-heading">
@@ -128,16 +242,16 @@
     <section class="help">
       <h2>How to label</h2>
       <ol>
-        <li>Choose a split and the default class, then suggest boxes for the split or just the current image.</li>
+        <li>Choose Auto, Politie, Ambulance, or Brandweer before importing images. Check duplicates before importing; images are not automatically considered annotated.</li>
+        <li>The selected tab supplies the draft class for YOLO box suggestions. Change each box's class manually when an image contains multiple vehicle types.</li>
         <li>Inspect the gallery. Use <strong>Edit</strong> to correct boxes, change classes, or draw missing boxes on the image.</li>
-        <li><strong>Save draft</strong> keeps corrections unapproved. Select images only after visual inspection, then approve them.</li>
+        <li><strong>Save draft</strong> keeps corrections unreviewed. Select images only after visual inspection, then approve them. Use <strong>Next unreviewed</strong> to continue review.</li>
         <li>Existing YOLO annotations are preserved. To replace them on approval, explicitly check <strong>Overwrite existing YOLO labels</strong>.</li>
-        <li>Images with no detections are marked in the gallery; edit one to manually add a missing box.</li>
+        <li>Split percentages apply to future imports; existing train/validation/test assignments are preserved. Only manually reviewed labels are included in training or evaluation.</li>
       </ol>
       <p><strong>Keyboard:</strong> <kbd>Ctrl</kbd>+<kbd>S</kbd> saves a draft, <kbd>S</kbd> skips to the next image,
         and <kbd>←</kbd>/<kbd>→</kbd> navigate. Skipping asks before discarding unsaved edits.</p>
-      <p>For testing, switch to <strong>Test a model</strong> and run pretrained YOLO11 on a selected image.
-        It detects general vehicles only; emergency-type recognition requires manually approved examples of those types.</p>
+      <p>For testing, upload an image or select a dataset image, choose a checkpoint and confidence threshold, and run detection. Correct predictions before saving them as candidates; candidates stay separate from the held-out test split. Training runs only after you press <strong>Start training</strong> and creates a new versioned checkpoint.</p>
     </section>
   </main>
   <script src="/app.js" defer></script>

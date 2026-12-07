@@ -2,30 +2,45 @@
 from __future__ import annotations
 
 import argparse
+import email.policy
 import json
 import math
 import mimetypes
 import os
+import re
+import subprocess
 import sys
 import tempfile
 import threading
 import webbrowser
+from datetime import datetime
+from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+from uuid import uuid4
+
+from emergency_vehicle import dataset_manager
+from emergency_vehicle.training_manager import TrainingJobManager, python_command
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA_ROOT = ROOT / "data" / "emergency_vehicles"
 STATIC_ROOT = Path(__file__).with_name("web_static")
 TRAINED_MODEL = ROOT / "models" / "emergency_vehicle_best.pt"
 BASE_MODEL = "yolo11n.pt"
+BASE_MODELS = ("yolo11n.pt", "yolo11s.pt")
 SPLITS = {"train", "val", "test"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 CLASS_NAMES = ("ambulance", "politie", "brandweer", "voertuig")
 COCO_VEHICLE_IDS = (2, 3, 5, 7)
 MAX_BODY_SIZE = 2_000_000
+MAX_UPLOAD_SIZE = 100 * 1024 * 1024
+MAX_UPLOAD_FILE_SIZE = 20 * 1024 * 1024
 _models: dict[str, object] = {}
 _save_lock = threading.Lock()
+_training = TrainingJobManager(ROOT)
+_evaluation_lock = threading.RLock()
+_evaluation_jobs: dict[str, dict] = {}
 
 
 def _image_path(split: str, filename: str) -> Path:
@@ -146,6 +161,29 @@ def _read_draft(split: str, filename: str) -> dict | None:
     }
 
 
+def _source_class(split: str, filename: str, manifest: dict | None = None) -> int:
+    manifest = dataset_manager.load_manifest(DATA_ROOT) if manifest is None else manifest
+    metadata = manifest["images"].get(f"{split}/{filename}", {})
+    source_class = metadata.get("sourceClass") if isinstance(metadata, dict) else None
+    if (
+        isinstance(source_class, int)
+        and not isinstance(source_class, bool)
+        and source_class in range(len(CLASS_NAMES))
+    ):
+        return source_class
+    try:
+        draft = _read_draft(split, filename)
+    except ValueError:
+        draft = None
+    if draft and draft["boxes"]:
+        return draft["boxes"][0]["classId"]
+    try:
+        boxes = _read_labels(split, filename)
+    except ValueError:
+        boxes = []
+    return boxes[0]["classId"] if boxes else 3
+
+
 def _write_draft(
     split: str,
     filename: str,
@@ -236,10 +274,16 @@ def _save_labels(split: str, filename: str, boxes: object) -> int:
     return len(validated)
 
 
-def _label_details(split: str, filename: str, approved: set[str] | None = None) -> dict:
+def _label_details(
+    split: str,
+    filename: str,
+    approved: set[str] | None = None,
+    manifest: dict | None = None,
+) -> dict:
     image_path = _image_path(split, filename)
     label_path = DATA_ROOT / "labels" / split / f"{image_path.stem}.txt"
     approved = _approved_keys() if approved is None else approved
+    source_class = _source_class(split, filename, manifest)
     reviewed = f"{split}/{label_path.name}" in approved and label_path.is_file()
     try:
         draft = _read_draft(split, filename)
@@ -254,6 +298,7 @@ def _label_details(split: str, filename: str, approved: set[str] | None = None) 
             "noVehicleDetected": False,
             "status": "invalid",
             "annotationError": str(exc),
+            "sourceClass": source_class,
         }
     if draft is not None:
         return {
@@ -265,6 +310,7 @@ def _label_details(split: str, filename: str, approved: set[str] | None = None) 
             "hasExistingLabels": label_path.is_file(),
             "noVehicleDetected": draft["noVehicleDetected"],
             "status": "draft",
+            "sourceClass": source_class,
         }
     try:
         boxes = _read_labels(split, filename) if label_path.is_file() else []
@@ -279,6 +325,7 @@ def _label_details(split: str, filename: str, approved: set[str] | None = None) 
             "noVehicleDetected": False,
             "status": "invalid",
             "annotationError": str(exc),
+            "sourceClass": source_class,
         }
     is_draft = label_path.is_file() and not reviewed
     return {
@@ -290,19 +337,88 @@ def _label_details(split: str, filename: str, approved: set[str] | None = None) 
         "hasExistingLabels": label_path.is_file(),
         "noVehicleDetected": reviewed and not boxes,
         "status": "reviewed" if reviewed else ("draft" if is_draft else "unprocessed"),
+        "sourceClass": source_class,
     }
 
 
-def _image_names(split: str) -> list[str]:
+def _image_names(split: str, class_id: int | None = None) -> list[str]:
     if split not in SPLITS:
         raise ValueError("split must be train, val, or test.")
+    if class_id is not None:
+        class_id = _class_id(class_id)
     image_dir = DATA_ROOT / "images" / split
     if not image_dir.is_dir():
         return []
-    return sorted(
+    names = sorted(
         path.name for path in image_dir.iterdir()
         if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS
     )
+    if class_id is None:
+        return names
+    manifest = dataset_manager.load_manifest(DATA_ROOT)
+    return [name for name in names if _source_class(split, name, manifest) == class_id]
+
+
+def _dataset_stats() -> dict:
+    approved = _approved_keys()
+    manifest = dataset_manager.load_manifest(DATA_ROOT)
+    all_items = []
+    for split in sorted(SPLITS):
+        for filename in _image_names(split):
+            item = _label_details(split, filename, approved, manifest)
+            item["split"] = split
+            all_items.append(item)
+
+    classes = []
+    for class_id, name in enumerate(CLASS_NAMES):
+        owned = [item for item in all_items if item["sourceClass"] == class_id]
+        annotated = [
+            item for item in owned
+            if item["reviewed"] or item["boxes"] or item["hasExistingLabels"] or item["draft"]
+        ]
+        reviewed = [item for item in owned if item["reviewed"]]
+        total = len(owned)
+        classes.append({
+            "classId": class_id,
+            "name": name,
+            "totalImportedImages": total,
+            "annotatedImages": len(annotated),
+            "unannotatedImages": total - len(annotated),
+            "manuallyReviewedImages": len(reviewed),
+            "readyForTrainingImages": sum(
+                item["split"] in {"train", "val"} for item in reviewed
+            ),
+            "trainingImages": sum(item["split"] == "train" for item in owned),
+            "validationImages": sum(item["split"] == "val" for item in owned),
+            "testingImages": sum(item["split"] == "test" for item in owned),
+            "totalBoundingBoxes": sum(
+                box["classId"] == class_id
+                for item in all_items
+                for box in item["boxes"]
+            ),
+            "annotationCompletionPercent": round(100 * len(reviewed) / total, 1) if total else 0.0,
+        })
+
+    overall_total = sum(item["totalImportedImages"] for item in classes)
+    overall_reviewed = sum(item["manuallyReviewedImages"] for item in classes)
+    overall = {
+        key: sum(item[key] for item in classes)
+        for key in (
+            "totalImportedImages",
+            "annotatedImages",
+            "unannotatedImages",
+            "manuallyReviewedImages",
+            "readyForTrainingImages",
+            "trainingImages",
+            "validationImages",
+            "testingImages",
+            "totalBoundingBoxes",
+        )
+    }
+    overall["annotationCompletionPercent"] = (
+        round(100 * overall_reviewed / overall_total, 1) if overall_total else 0.0
+    )
+    return {"classes": classes, "overall": overall}
 
 
 def _approve_images(split: str, names: object, overwrite_existing: object) -> dict:
@@ -371,32 +487,292 @@ def _approve_images(split: str, names: object, overwrite_existing: object) -> di
     }
 
 
-def _load_model(model_kind: str):
+def _checkpoint_options() -> list[dict]:
+    options = [
+        {
+            "id": f"base:{name}",
+            "name": f"{name} · general-purpose COCO model (not emergency-trained)",
+            "kind": "pretrained",
+            "phase": None,
+            "testValidated": False,
+            "startingCheckpoint": True,
+        }
+        for name in BASE_MODELS
+    ]
+    candidates = {TRAINED_MODEL}
+    version_root = ROOT / "models" / "emergency_vehicle"
+    if version_root.is_dir():
+        candidates.update(version_root.rglob("*.pt"))
+    runs_root = ROOT / "runs" / "emergency_vehicle"
+    if runs_root.is_dir():
+        candidates.update(runs_root.rglob("*.pt"))
+    for path in sorted(candidates):
+        if not path.is_file() or path.resolve() == (ROOT / "models" / "best.pt").resolve():
+            continue
+        relative = path.resolve().relative_to(ROOT.resolve()).as_posix()
+        metadata_path = path.with_suffix(path.suffix + ".json")
+        try:
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8")) if metadata_path.is_file() else {}
+        except json.JSONDecodeError:
+            metadata = {}
+        phase = metadata.get("phase") if isinstance(metadata.get("phase"), int) else None
+        validated = bool(metadata.get("testValidated", False))
+        verification = "test-validated" if validated else "not test-validated"
+        label = f"Phase {phase} · {verification} · " if phase else f"Unverified · {verification} · "
+        if "smoke_test" in path.name.lower():
+            label = "Ordinary-vehicle smoke test · not emergency-validated · "
+        options.append({
+            "id": f"path:{relative}",
+            "name": label + str(path.relative_to(ROOT)),
+            "kind": "trained",
+            "phase": phase,
+            "testValidated": validated,
+            "startingCheckpoint": True,
+            "path": str(path.resolve()),
+        })
+    return options
+
+
+def _query_class(query: dict[str, list[str]]) -> int | None:
+    value = query.get("classId", [""])[0]
+    if not value:
+        return None
+    try:
+        return _class_id(int(value))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("classId must be an integer from 0 to 3.") from exc
+
+
+def _upload_ratios(fields: dict[str, list[str]]) -> dict[str, float]:
+    manifest = dataset_manager.load_manifest(DATA_ROOT)
+    if "ratios" in fields:
+        try:
+            ratios = json.loads(fields["ratios"][-1])
+        except json.JSONDecodeError as exc:
+            raise ValueError("ratios must be valid JSON.") from exc
+        if not isinstance(ratios, dict):
+            raise ValueError("ratios must be an object.")
+    else:
+        ratios = manifest["splitRatios"]
+    try:
+        return {split: float(ratios[split]) for split in ("train", "val", "test")}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("ratios must contain train, val, and test percentages.") from exc
+
+
+def _test_image_path(test_id: str) -> Path:
+    if not isinstance(test_id, str) or not re.fullmatch(r"[a-f0-9]{24}", test_id):
+        raise ValueError("Invalid test image ID.")
+    directory = ROOT / "runs" / "emergency_vehicle" / "test_inputs"
+    matches = [path for path in directory.glob(f"{test_id}.*") if path.is_file()]
+    if len(matches) != 1:
+        raise FileNotFoundError("Test image not found.")
+    return matches[0]
+
+
+def _evaluation_worker(job_id: str, command: list[str], output_path: Path, log_path: Path) -> None:
+    state = {"jobId": job_id, "status": "running", "logs": ""}
+    with _evaluation_lock:
+        _evaluation_jobs[job_id] = dict(state)
+    try:
+        with log_path.open("ab") as log:
+            process = subprocess.Popen(
+                command,
+                cwd=ROOT,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+            )
+            return_code = process.wait()
+        if return_code != 0:
+            state["status"] = "failed"
+            state["error"] = f"Evaluation exited with status {return_code}."
+        elif output_path.is_file():
+            state["status"] = "completed"
+            state["result"] = json.loads(output_path.read_text(encoding="utf-8"))
+        else:
+            state["status"] = "failed"
+            state["error"] = "Evaluation completed without a result file."
+    except (OSError, json.JSONDecodeError) as exc:
+        state["status"] = "failed"
+        state["error"] = str(exc)
+    if log_path.is_file():
+        with log_path.open("r", encoding="utf-8", errors="replace") as log:
+            state["logs"] = "".join(log.readlines()[-80:])
+    with _evaluation_lock:
+        _evaluation_jobs[job_id] = state
+
+
+def _training_command(
+    *,
+    phase: int,
+    job_id: str,
+    model: str,
+    checkpoint_id: str,
+    epochs: int,
+    batch: int,
+    imgsz: int,
+    device: str,
+    patience: int,
+    resume: str | None = None,
+) -> tuple[list[str], dict]:
+    if isinstance(phase, bool) or not isinstance(phase, int) or phase not in range(1, 5):
+        raise ValueError("phase must be between 1 and 4.")
+    if model not in BASE_MODELS:
+        raise ValueError("baseModel must be YOLO11n or YOLO11s.")
+    integers = (epochs, batch, imgsz, patience)
+    if any(isinstance(value, bool) or not isinstance(value, int) for value in integers):
+        raise ValueError("epochs, batch size, image resolution, and patience must be integers.")
+    if not 1 <= epochs <= 1000 or not 1 <= batch <= 128:
+        raise ValueError("epochs must be 1–1000 and batch size 1–128.")
+    if not 128 <= imgsz <= 2048 or imgsz % 32 or not 0 <= patience <= 100:
+        raise ValueError("image resolution must be a multiple of 32 from 128–2048 and patience 0–100.")
+    if device not in {"auto", "cpu", "0"}:
+        raise ValueError("device must be auto, cpu, or 0.")
+
+    option = _checkpoint_by_id(checkpoint_id)
+    if resume:
+        resume_path = Path(resume).resolve()
+        if not resume_path.is_file() or not resume_path.is_relative_to(
+            (ROOT / "runs" / "emergency_vehicle").resolve()
+        ):
+            raise ValueError("Resume checkpoint must be an existing emergency-vehicle run checkpoint.")
+        initial_weights = ["--resume", str(resume_path)]
+        starting_checkpoint = str(resume_path)
+    elif option["kind"] == "pretrained":
+        initial_weights = ["--model", checkpoint_id.split(":", 1)[1]]
+        starting_checkpoint = checkpoint_id
+    else:
+        checkpoint_path = Path(option["path"]).resolve()
+        if checkpoint_path.resolve() == (ROOT / "models" / "best.pt").resolve():
+            raise ValueError("License-plate weights cannot be used for emergency training.")
+        initial_weights = ["--pretrained", str(checkpoint_path)]
+        starting_checkpoint = str(checkpoint_path)
+
+    output = (
+        ROOT
+        / "models"
+        / "emergency_vehicle"
+        / f"phase-{phase}-{datetime.now():%Y%m%d-%H%M%S}-{job_id}.pt"
+    )
+    job_dir = _training.jobs_root / job_id
+    script = ROOT / "train_emergency_vehicle.py"
+    command = python_command(script, [
+        *initial_weights,
+        "--phase", str(phase),
+        "--epochs", str(epochs),
+        "--batch", str(batch),
+        "--imgsz", str(imgsz),
+        "--patience", str(patience),
+        "--output", str(output),
+        "--run-name", f"phase-{phase}-{job_id}",
+        "--progress-file", str(job_dir / "progress.json"),
+        "--stop-file", str(job_dir / "stop"),
+        *(["--device", device] if device != "auto" else []),
+    ])
+    return command, {
+        "phase": phase,
+        "output": str(output),
+        "resumeFrom": starting_checkpoint if resume else None,
+        "startingCheckpoint": starting_checkpoint,
+    }
+
+
+def _start_evaluation(checkpoint_id: str, phase: int, split: str, device: str) -> dict:
+    if split not in {"val", "test"}:
+        raise ValueError("Evaluation split must be val or test.")
+    if device not in {"auto", "cpu", "0"}:
+        raise ValueError("device must be auto, cpu, or 0.")
+    if isinstance(phase, bool) or not isinstance(phase, int) or phase not in range(1, 5):
+        raise ValueError("phase must be between 1 and 4.")
+    option = _checkpoint_by_id(checkpoint_id)
+    if option["kind"] != "trained":
+        raise ValueError("Evaluation requires a saved emergency-vehicle checkpoint.")
+
+    job_id = uuid4().hex[:24]
+    directory = ROOT / "runs" / "emergency_vehicle" / "evaluations"
+    directory.mkdir(parents=True, exist_ok=True)
+    output_path = directory / f"{job_id}.json"
+    log_path = directory / f"{job_id}.log"
+    command = python_command(ROOT / "evaluate_emergency_vehicle.py", [
+        "--model", option["path"],
+        "--phase", str(phase),
+        "--split", split,
+        "--json-output", str(output_path),
+        "--run-name", f"evaluation-{split}-{job_id}",
+        *(["--device", device] if device != "auto" else []),
+    ])
+    with _evaluation_lock:
+        if any(job.get("status") in {"starting", "running"} for job in _evaluation_jobs.values()):
+            raise RuntimeError("An evaluation is already running.")
+        _evaluation_jobs[job_id] = {"jobId": job_id, "status": "starting", "logs": ""}
+    thread = threading.Thread(
+        target=_evaluation_worker,
+        args=(job_id, command, output_path, log_path),
+        name=f"emergency-evaluation-{job_id}",
+        daemon=True,
+    )
+    thread.start()
+    return {"jobId": job_id, "status": "starting"}
+
+
+def _checkpoint_by_id(checkpoint_id: str) -> dict:
+    for option in _checkpoint_options():
+        if option["id"] == checkpoint_id:
+            return option
+    raise ValueError("Unknown model checkpoint.")
+
+
+def _load_model(model_kind: str, checkpoint_id: str | None = None):
     from ultralytics import YOLO
 
-    if model_kind == "pretrained":
+    if checkpoint_id:
+        option = _checkpoint_by_id(checkpoint_id)
+        if option["kind"] == "pretrained":
+            base_name = checkpoint_id.split(":", 1)[1]
+            weights = ROOT / base_name
+            model_path = str(weights) if weights.is_file() else base_name
+            model_kind = "pretrained"
+        else:
+            model_path = option["path"]
+            model_kind = "trained"
+        model_key = str(model_path)
+    elif model_kind == "pretrained":
         weights = ROOT / BASE_MODEL
-        model_key = str(weights) if weights.is_file() else BASE_MODEL
+        model_path = str(weights) if weights.is_file() else BASE_MODEL
+        model_key = str(model_path)
     elif model_kind == "trained":
         if not TRAINED_MODEL.is_file():
             raise FileNotFoundError("The trained emergency-vehicle model is not available yet.")
-        model_key = str(TRAINED_MODEL)
-        weights = TRAINED_MODEL
+        model_path = str(TRAINED_MODEL)
+        model_key = model_path
     else:
         raise ValueError("model must be pretrained or trained.")
 
     if model_key not in _models:
-        _models[model_key] = YOLO(str(weights) if model_kind == "trained" or weights.is_file() else BASE_MODEL)
+        _models[model_key] = YOLO(model_path)
     return _models[model_key]
 
 
-def _predict(path: Path, model_kind: str, confidence: float = 0.25) -> list[dict]:
-    if not 0 <= confidence <= 1:
+def _predict(
+    image: Path | str | object,
+    model_kind: str,
+    confidence: float = 0.25,
+    checkpoint_id: str | None = None,
+) -> list[dict]:
+    if (
+        isinstance(confidence, bool)
+        or not isinstance(confidence, (int, float))
+        or not math.isfinite(confidence)
+        or not 0 <= confidence <= 1
+    ):
         raise ValueError("confidence must be between 0 and 1.")
-    model = _load_model(model_kind)
+    if checkpoint_id:
+        model_kind = _checkpoint_by_id(checkpoint_id)["kind"]
+    model = _load_model(model_kind, checkpoint_id)
     classes = list(COCO_VEHICLE_IDS) if model_kind == "pretrained" else None
     result = model.predict(
-        str(path),
+        str(image) if isinstance(image, Path) else image,
         conf=confidence,
         imgsz=640,
         classes=classes,
@@ -424,6 +800,41 @@ def _predict(path: Path, model_kind: str, confidence: float = 0.25) -> list[dict
             "confidence": float(score),
         })
     return detections
+
+
+def _multipart(self) -> tuple[dict[str, list[str]], list[tuple[str, bytes]]]:
+    try:
+        length = int(self.headers.get("Content-Length", "0"))
+    except ValueError as exc:
+        raise ValueError("invalid Content-Length.") from exc
+    if length <= 0 or length > MAX_UPLOAD_SIZE:
+        raise ValueError("Upload is empty or exceeds the 100 MiB request limit.")
+    content_type = self.headers.get("Content-Type", "")
+    if not content_type.lower().startswith("multipart/form-data"):
+        raise ValueError("Expected a multipart/form-data upload.")
+    body = self.rfile.read(length)
+    message = BytesParser(policy=email.policy.default).parsebytes(
+        f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("ascii") + body
+    )
+    if not message.is_multipart():
+        raise ValueError("Malformed multipart upload.")
+    fields: dict[str, list[str]] = {}
+    files = []
+    for part in message.iter_parts():
+        field_name = part.get_param("name", header="content-disposition")
+        if not isinstance(field_name, str):
+            continue
+        payload = part.get_payload(decode=True) or b""
+        filename = part.get_filename()
+        if filename is not None:
+            if field_name == "files" or field_name == "image":
+                if len(payload) > MAX_UPLOAD_FILE_SIZE:
+                    raise ValueError(f"{filename} exceeds the 20 MiB per-image limit.")
+                files.append((filename, payload))
+        else:
+            charset = part.get_content_charset() or "utf-8"
+            fields.setdefault(field_name, []).append(payload.decode(charset, errors="strict"))
+    return fields, files
 
 
 def _json_bytes(payload: dict) -> bytes:
@@ -484,21 +895,90 @@ class _Handler(BaseHTTPRequestHandler):
             if request.path == "/api/status":
                 self._json(200, {
                     "classes": list(CLASS_NAMES),
-                    "trainedModelAvailable": TRAINED_MODEL.is_file(),
+                    "trainedModelAvailable": any(
+                        item["kind"] == "trained" for item in _checkpoint_options()
+                    ),
                     "baseModel": BASE_MODEL,
+                    "baseModels": list(BASE_MODELS),
+                    "classTabs": [
+                        {"classId": 3, "name": "Auto"},
+                        {"classId": 1, "name": "Politie"},
+                        {"classId": 0, "name": "Ambulance"},
+                        {"classId": 2, "name": "Brandweer"},
+                    ],
                 })
+                return
+            if request.path == "/api/stats":
+                self._json(200, _dataset_stats())
+                return
+            if request.path == "/api/splits":
+                manifest = dataset_manager.load_manifest(DATA_ROOT)
+                self._json(200, {
+                    "ratios": manifest["splitRatios"],
+                    "counts": {
+                        split: len(_image_names(split))
+                        for split in sorted(SPLITS)
+                    },
+                })
+                return
+            if request.path == "/api/checkpoints":
+                self._json(200, {"checkpoints": _checkpoint_options()})
+                return
+            if request.path == "/api/training":
+                self._json(200, _training.latest())
+                return
+            if request.path == "/api/training/jobs":
+                self._json(200, {"jobs": _training.list_jobs()})
+                return
+            if request.path == "/api/evaluation":
+                job_id = query.get("jobId", [""])[0]
+                with _evaluation_lock:
+                    current_job = _evaluation_jobs.get(job_id) if job_id else None
+                    job = dict(current_job) if current_job else None
+                self._json(200, job or {"status": "idle", "logs": ""})
+                return
+            if request.path == "/api/test-image":
+                image_path = _test_image_path(query.get("testId", [""])[0])
+                content_type = mimetypes.guess_type(image_path.name)[0] or "application/octet-stream"
+                self._send(200, image_path.read_bytes(), content_type)
+                return
+            if request.path == "/api/evaluation-image":
+                relative = query.get("path", [""])[0]
+                if not relative or Path(relative).is_absolute():
+                    raise ValueError("Invalid evaluation image path.")
+                image_path = (ROOT / relative).resolve()
+                if not image_path.is_relative_to((ROOT / "runs" / "emergency_vehicle").resolve()):
+                    raise ValueError("Evaluation image path is outside the emergency-vehicle run directory.")
+                if not image_path.is_file() or image_path.suffix.lower() != ".png":
+                    raise FileNotFoundError("Evaluation image not found.")
+                self._send(200, image_path.read_bytes(), "image/png")
+                return
+            if request.path == "/api/candidates":
+                candidates_root = DATA_ROOT / "candidates"
+                candidates = []
+                if candidates_root.is_dir():
+                    for metadata_path in sorted(candidates_root.glob("*.json")):
+                        try:
+                            item = json.loads(metadata_path.read_text(encoding="utf-8"))
+                        except json.JSONDecodeError:
+                            continue
+                        candidates.append(item)
+                self._json(200, {"candidates": candidates})
                 return
             if request.path == "/api/images":
                 split = query.get("split", [""])[0]
-                self._json(200, {"split": split, "images": _image_names(split)})
+                class_id = _query_class(query)
+                self._json(200, {"split": split, "classId": class_id, "images": _image_names(split, class_id)})
                 return
             if request.path in {"/api/gallery", "/api/progress"}:
                 split = query.get("split", [""])[0]
-                names = _image_names(split)
+                class_id = _query_class(query) if request.path == "/api/gallery" else None
+                names = _image_names(split, class_id)
                 approved = _approved_keys()
-                items = [_label_details(split, name, approved) for name in names]
+                manifest = dataset_manager.load_manifest(DATA_ROOT)
+                items = [_label_details(split, name, approved, manifest) for name in names]
                 if request.path == "/api/gallery":
-                    self._json(200, {"split": split, "images": items})
+                    self._json(200, {"split": split, "classId": class_id, "images": items})
                     return
 
                 class_progress = [
@@ -563,7 +1043,168 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         request = urlparse(self.path)
         try:
+            if request.path in {"/api/import", "/api/import/check", "/api/test-upload", "/api/candidate"}:
+                fields, files = _multipart(self)
+                if request.path == "/api/import/check":
+                    result = dataset_manager.check_images(
+                        DATA_ROOT,
+                        files,
+                        lambda split, name: _source_class(split, name),
+                    )
+                    self._json(200, {"results": result})
+                    return
+                if request.path == "/api/import":
+                    if not files:
+                        raise ValueError("Select one or more images to import.")
+                    try:
+                        class_id = _class_id(int(fields.get("classId", [""])[-1]))
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError("classId must be an integer from 0 to 3.") from exc
+                    ratios = _upload_ratios(fields)
+                    result = dataset_manager.import_images(
+                        DATA_ROOT,
+                        files,
+                        class_id,
+                        ratios,
+                        lambda split, name: _source_class(split, name),
+                    )
+                    self._json(200, {"results": result})
+                    return
+
+                if request.path == "/api/test-upload":
+                    if len(files) != 1:
+                        raise ValueError("Upload exactly one image for model testing.")
+                    original_name, content = files[0]
+                    digest, _ = dataset_manager._signature(content)
+                    extension = Path(original_name.replace("\\", "/")).suffix.lower()
+                    if extension not in IMAGE_EXTENSIONS:
+                        raise ValueError("Unsupported image type.")
+                    test_id = uuid4().hex[:24]
+                    test_root = ROOT / "runs" / "emergency_vehicle" / "test_inputs"
+                    test_root.mkdir(parents=True, exist_ok=True)
+                    image_path = test_root / f"{test_id}{extension}"
+                    temporary = test_root / f".{test_id}.tmp"
+                    temporary.write_bytes(content)
+                    os.replace(temporary, image_path)
+                    self._json(200, {
+                        "testId": test_id,
+                        "filename": Path(original_name.replace("\\", "/")).name,
+                        "sha256": digest,
+                        "imageUrl": f"/api/test-image?testId={test_id}",
+                    })
+                    return
+
+                if len(files) != 0:
+                    raise ValueError("Candidate correction uses the previously uploaded test image.")
+                test_id = fields.get("testId", [""])[-1]
+                source_image = _test_image_path(test_id)
+                try:
+                    boxes = json.loads(fields.get("boxes", ["[]"])[-1])
+                    class_id = _class_id(int(fields.get("classId", ["3"])[-1]))
+                except (json.JSONDecodeError, TypeError, ValueError) as exc:
+                    raise ValueError("Candidate boxes or class are invalid.") from exc
+                validated = _validated_boxes(boxes)
+                candidate_id = uuid4().hex[:24]
+                candidates_root = DATA_ROOT / "candidates"
+                candidates_root.mkdir(parents=True, exist_ok=True)
+                candidate_image = candidates_root / f"{candidate_id}{source_image.suffix.lower()}"
+                candidate_label = candidates_root / f"{candidate_id}.txt"
+                candidate_metadata = candidates_root / f"{candidate_id}.json"
+                candidate_image.write_bytes(source_image.read_bytes())
+                candidate_label.write_text(
+                    "".join(
+                        f"{box['classId']} {box['x']:.6f} {box['y']:.6f} "
+                        f"{box['width']:.6f} {box['height']:.6f}\n"
+                        for box in validated
+                    ),
+                    encoding="utf-8",
+                )
+                metadata = {
+                    "candidateId": candidate_id,
+                    "classId": class_id,
+                    "image": candidate_image.name,
+                    "labels": candidate_label.name,
+                    "boxCount": len(validated),
+                    "createdAt": datetime.now().isoformat(timespec="seconds"),
+                    "status": "candidate-not-in-dataset",
+                }
+                candidate_metadata.write_text(
+                    json.dumps(metadata, indent=2) + "\n",
+                    encoding="utf-8",
+                )
+                self._json(200, {"saved": True, **metadata})
+                return
+
             payload = self._read_json()
+            if request.path == "/api/splits":
+                ratios = payload.get("ratios")
+                if not isinstance(ratios, dict):
+                    raise ValueError("ratios must be an object.")
+                normalized = {
+                    split: float(ratios[split])
+                    for split in ("train", "val", "test")
+                }
+                updated = dataset_manager.update_split_ratios(DATA_ROOT, normalized)
+                self._json(200, {"ratios": updated})
+                return
+            if request.path == "/api/training/start":
+                job_id = uuid4().hex[:12]
+                phase = payload.get("phase", 1)
+                model = payload.get("baseModel", BASE_MODELS[0])
+                checkpoint_id = payload.get("startingCheckpoint", f"base:{model}")
+                command, metadata = _training_command(
+                    phase=phase,
+                    job_id=job_id,
+                    model=model,
+                    checkpoint_id=checkpoint_id,
+                    epochs=payload.get("epochs", 20),
+                    batch=payload.get("batchSize", 16),
+                    imgsz=payload.get("imageSize", 640),
+                    device=payload.get("device", "auto"),
+                    patience=payload.get("patience", 5),
+                )
+                result = _training.start(job_id, command, metadata)
+                self._json(202, result)
+                return
+            if request.path == "/api/training/stop":
+                self._json(200, _training.stop(payload.get("jobId")))
+                return
+            if request.path == "/api/training/resume":
+                old_job_id = payload.get("jobId")
+                if not isinstance(old_job_id, str):
+                    raise ValueError("jobId is required.")
+                old_job = _training.job(old_job_id)
+                resume_path = old_job.get("lastCheckpoint")
+                if not resume_path:
+                    raise ValueError("That job has no resumable last checkpoint.")
+                job_id = uuid4().hex[:12]
+                phase = old_job.get("phase")
+                model = payload.get("baseModel", BASE_MODELS[0])
+                checkpoint_id = payload.get("startingCheckpoint", f"base:{model}")
+                command, metadata = _training_command(
+                    phase=phase,
+                    job_id=job_id,
+                    model=model,
+                    checkpoint_id=checkpoint_id,
+                    epochs=payload.get("epochs", 20),
+                    batch=payload.get("batchSize", 16),
+                    imgsz=payload.get("imageSize", 640),
+                    device=payload.get("device", "auto"),
+                    patience=payload.get("patience", 5),
+                    resume=resume_path,
+                )
+                result = _training.start(job_id, command, metadata)
+                self._json(202, result)
+                return
+            if request.path == "/api/evaluate":
+                result = _start_evaluation(
+                    payload.get("checkpointId", ""),
+                    payload.get("phase", 1),
+                    payload.get("split", "test"),
+                    payload.get("device", "auto"),
+                )
+                self._json(202, result)
+                return
             if request.path == "/api/auto-label":
                 split = payload.get("split")
                 filename = payload.get("name")
@@ -612,13 +1253,45 @@ class _Handler(BaseHTTPRequestHandler):
                 })
                 return
             if request.path == "/api/test":
-                split = payload.get("split")
-                filename = payload.get("name")
-                image_path = _image_path(split, filename)
+                test_id = payload.get("testId")
+                if test_id:
+                    image_path = _test_image_path(test_id)
+                else:
+                    split = payload.get("split")
+                    filename = payload.get("name")
+                    image_path = _image_path(split, filename)
                 model_kind = payload.get("model", "pretrained")
                 if model_kind not in {"pretrained", "trained"}:
                     raise ValueError("model must be pretrained or trained.")
-                self._json(200, {"detections": _predict(image_path, model_kind)})
+                confidence = payload.get("confidence", 0.25)
+                checkpoint_id = payload.get("checkpointId")
+                detections = _predict(image_path, model_kind, confidence, checkpoint_id)
+                self._json(200, {"detections": detections, "checkpointId": checkpoint_id})
+                return
+            if request.path == "/api/test-compare":
+                test_id = payload.get("testId")
+                if test_id:
+                    image_path = _test_image_path(test_id)
+                else:
+                    image_path = _image_path(payload.get("split"), payload.get("name"))
+                checkpoint_ids = payload.get("checkpointIds")
+                if not isinstance(checkpoint_ids, list) or not checkpoint_ids or len(checkpoint_ids) > 4:
+                    raise ValueError("Select between one and four checkpoints to compare.")
+                confidence = payload.get("confidence", 0.25)
+                results = []
+                for checkpoint_id in checkpoint_ids:
+                    option = _checkpoint_by_id(checkpoint_id)
+                    results.append({
+                        "checkpointId": checkpoint_id,
+                        "name": option["name"],
+                        "detections": _predict(
+                            image_path,
+                            option["kind"],
+                            confidence,
+                            checkpoint_id,
+                        ),
+                    })
+                self._json(200, {"results": results})
                 return
             if request.path == "/api/save-draft":
                 split = payload.get("split")
