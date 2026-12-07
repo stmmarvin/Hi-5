@@ -44,7 +44,7 @@ const FOTO = {
   fietsen: "tent-langoed"
 };
 
-const LOGO_SVG = `<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#d4ff3f"/><path d="M7 23 16 8l9 15Z" fill="#0f2419"/><path d="M16 23v-7" stroke="#d4ff3f" stroke-width="2"/><circle cx="23" cy="10" r="1.6" fill="#0f2419"/></svg>`;
+const LOGO_SVG = `<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#a8e6b8"/><path d="M7 23 16 8l9 15Z" fill="#0f2419"/><path d="M16 23v-7" stroke="#a8e6b8" stroke-width="2"/><circle cx="23" cy="10" r="1.6" fill="#0f2419"/></svg>`;
 
 function stempelHtml(href = "reserveren.html", tekst = "Reserveer nu · Reserveer nu · ") {
   const uid = "c" + Math.random().toString(36).slice(2, 8);
