@@ -3,7 +3,6 @@ CREATE PROCEDURE CheckToegang(
 )
 BEGIN
 
-    -- Employee?
     IF EXISTS (
         SELECT 1
         FROM medewerkers
@@ -14,7 +13,6 @@ BEGIN
             'TOEGANG TOEGESTAAN' AS status,
             'MEDEWERKER' AS type;
 
-    -- Visitor?
     ELSEIF EXISTS (
         SELECT 1
         FROM bezoekers b
