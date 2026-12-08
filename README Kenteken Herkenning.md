@@ -681,6 +681,10 @@ Start the local annotation and testing website from the project folder:
 It opens at `http://127.0.0.1:8765`. Choose a split and a default class, then
 suggest boxes for the whole split or the current image. Suggestions are saved
 as separate drafts and shown in the gallery with their boxes and classes.
+For dataset imports, choose a vehicle class, select images or a folder, check
+for duplicates, and import the ready images. Large selections are processed in
+batches; each image must be 20 MiB or smaller. Files that fail to check or
+import remain listed with an error so they can be retried.
 Images with no detections are marked so you can open them and draw missing
 boxes. Review and correct images individually, then select only the images
 you have inspected and approve them in bulk. Existing YOLO labels are not

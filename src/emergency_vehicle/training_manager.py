@@ -33,10 +33,18 @@ class TrainingJobManager:
 
     def start(self, job_id: str, command: list[str], metadata: dict) -> dict:
         with self._lock:
-            if self._active_id and self._is_active(self._active_id):
-                raise RuntimeError("A training job is already running.")
             if not job_id.isalnum():
                 raise ValueError("Invalid training job ID.")
+            if self.jobs_root.is_dir():
+                for existing_dir in self.jobs_root.iterdir():
+                    if not existing_dir.is_dir() or self._read_json(existing_dir / "job.json") is None:
+                        continue
+                    state = self._reconcile(
+                        existing_dir.name,
+                        self._read_json(existing_dir / "manager.json") or {},
+                    )
+                    if state.get("status") in {"starting", "running", "stopping"}:
+                        raise RuntimeError("A training job is already running.")
             job_dir = self._job_dir(job_id)
             job_dir.mkdir(parents=True, exist_ok=False)
             self._write_json(job_dir / "job.json", {
@@ -57,9 +65,19 @@ class TrainingJobManager:
             thread.start()
         return {"jobId": job_id, "status": "starting"}
 
-    def _is_active(self, job_id: str) -> bool:
-        state = self._read_json(self._job_dir(job_id) / "manager.json")
-        return bool(state and state.get("status") in {"starting", "running", "stopping"})
+    @staticmethod
+    def _pid_is_running(pid: object) -> bool:
+        if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+            return False
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        except OSError:
+            return False
+        return True
 
     @staticmethod
     def _read_json(path: Path) -> dict | None:
@@ -68,6 +86,44 @@ class TrainingJobManager:
         except (OSError, json.JSONDecodeError):
             return None
         return value if isinstance(value, dict) else None
+
+    def _finish(self, job_id: str, return_code: int | None) -> dict:
+        job_dir = self._job_dir(job_id)
+        progress = self._read_json(job_dir / "progress.json") or {}
+        requested_stop = (job_dir / "stop").exists()
+        status = "failed" if return_code is None else (
+            "stopped" if requested_stop
+            else "completed" if return_code == 0
+            else "failed"
+        )
+        state = {
+            **progress,
+            "status": status,
+            "completedAt": time.time(),
+        }
+        if return_code is not None:
+            state["returnCode"] = return_code
+        else:
+            state["error"] = "Training process ended before its status was recorded."
+        self._write_json(job_dir / "manager.json", state)
+        if self._active_id == job_id:
+            self._active_id = None
+            self._process = None
+            self._stop_requested_at = None
+        return state
+
+    def _reconcile(self, job_id: str, state: dict) -> dict:
+        if state.get("status") not in {"starting", "running", "stopping"}:
+            return state
+        process = self._process if self._active_id == job_id else None
+        if process is not None:
+            return_code = process.poll()
+            return state if return_code is None else self._finish(job_id, return_code)
+        if self._active_id == job_id and state.get("status") in {"starting", "stopping"}:
+            return state
+        if self._pid_is_running(state.get("pid")):
+            return state
+        return self._finish(job_id, None)
 
     def _run(self, job_id: str, command: list[str]) -> None:
         job_dir = self._job_dir(job_id)
@@ -95,18 +151,8 @@ class TrainingJobManager:
                         break
                     time.sleep(0.25)
                 return_code = process.wait()
-            progress = self._read_json(job_dir / "progress.json") or {}
-            requested_stop = (job_dir / "stop").exists()
-            if requested_stop:
-                status = "stopped"
-            else:
-                status = "completed" if return_code == 0 else "failed"
-            self._write_json(job_dir / "manager.json", {
-                **progress,
-                "status": status,
-                "returnCode": return_code,
-                "completedAt": time.time(),
-            })
+            with self._lock:
+                self._finish(job_id, return_code)
         except OSError as exc:
             self._write_json(job_dir / "manager.json", {
                 "status": "failed",
@@ -126,11 +172,15 @@ class TrainingJobManager:
             if not target_id:
                 raise ValueError("There is no training job to stop.")
             job_dir = self._job_dir(target_id)
-            if not self._is_active(target_id):
+            state = self._reconcile(
+                target_id,
+                self._read_json(job_dir / "manager.json") or {},
+            )
+            if state.get("status") not in {"starting", "running", "stopping"}:
                 raise ValueError("That training job is not running.")
             (job_dir / "stop").touch()
             self._stop_requested_at = time.monotonic()
-            self._write_json(job_dir / "manager.json", {"status": "stopping"})
+            self._write_json(job_dir / "manager.json", {**state, "status": "stopping"})
         return {"jobId": target_id, "status": "stopping"}
 
     def job(self, job_id: str) -> dict:
@@ -138,7 +188,11 @@ class TrainingJobManager:
         metadata = self._read_json(job_dir / "job.json")
         if metadata is None:
             raise FileNotFoundError(f"Training job not found: {job_id}")
-        state = self._read_json(job_dir / "manager.json") or {}
+        with self._lock:
+            state = self._reconcile(
+                job_id,
+                self._read_json(job_dir / "manager.json") or {},
+            )
         progress = self._read_json(job_dir / "progress.json") or {}
         state = {**progress, **state}
         log_path = job_dir / "train.log"

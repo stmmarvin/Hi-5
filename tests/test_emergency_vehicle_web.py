@@ -289,6 +289,28 @@ def test_reviewed_snapshot_filters_phase_classes_and_unreviewed_labels(tmp_path)
     ).startswith("1 ")
 
 
+def test_saved_edge_box_remains_valid_for_training_snapshot(server, tmp_path):
+    web._save_labels("train", "car.jpg", [{
+        "classId": 2,
+        "x": 0.4976914,
+        "y": 0.493486,
+        "width": 0.9953828,
+        "height": 0.690735,
+    }])
+
+    snapshot = tmp_path / "edge-box-snapshot"
+    summary = web.dataset_manager.create_reviewed_snapshot(
+        web.DATA_ROOT,
+        snapshot,
+        phase=4,
+    )
+
+    assert summary["boxes"]["brandweer"] == 1
+    assert (snapshot / "labels" / "train" / "car.txt").read_text(
+        encoding="utf-8"
+    ) == "2 0.497691 0.493486 0.995382 0.690735\n"
+
+
 def test_evaluation_worker_publishes_completed_result(monkeypatch, tmp_path):
     output_path = tmp_path / "evaluation.json"
     log_path = tmp_path / "evaluation.log"

@@ -252,11 +252,24 @@ def _save_labels(split: str, filename: str, boxes: object) -> int:
     validated = _validated_boxes(boxes)
     label_path = DATA_ROOT / "labels" / split / f"{image_path.stem}.txt"
     label_path.parent.mkdir(parents=True, exist_ok=True)
-    contents = "".join(
-        f"{box['classId']} {box['x']:.6f} {box['y']:.6f} "
-        f"{box['width']:.6f} {box['height']:.6f}\n"
-        for box in validated
-    )
+    scale = 1_000_000
+    rows = []
+    for box in validated:
+        x_units = max(1, min(scale - 1, round(box["x"] * scale)))
+        y_units = max(1, min(scale - 1, round(box["y"] * scale)))
+        width_units = max(
+            1,
+            min(round(box["width"] * scale), 2 * min(x_units, scale - x_units)),
+        )
+        height_units = max(
+            1,
+            min(round(box["height"] * scale), 2 * min(y_units, scale - y_units)),
+        )
+        rows.append(
+            f"{box['classId']} {x_units / scale:.6f} {y_units / scale:.6f} "
+            f"{width_units / scale:.6f} {height_units / scale:.6f}\n"
+        )
+    contents = "".join(rows)
     with _save_lock:
         with tempfile.NamedTemporaryFile(
             mode="w",

@@ -1,6 +1,9 @@
 const CLASS_NAMES = ["Ambulance", "Politie", "Brandweer", "Auto"];
 const CLASS_TABS = [{ id: 3, name: "Auto" }, { id: 1, name: "Politie" }, { id: 0, name: "Ambulance" }, { id: 2, name: "Brandweer" }];
 const COLORS = ["#e3b51b", "#2876d2", "#d83b36", "#7d8582"];
+const MAX_IMPORT_BATCH_BYTES = 80 * 1024 * 1024;
+const MAX_IMPORT_BATCH_FILES = 500;
+const MAX_IMPORT_FILE_BYTES = 20 * 1024 * 1024;
 const canvas = document.getElementById("canvas");
 const context = canvas.getContext("2d");
 const image = new Image();
@@ -25,6 +28,10 @@ let testDetections = [];
 let testId = "";
 let pendingFiles = [];
 let importCheck = [];
+let selectionVersion = 0;
+let checkedSelectionVersion = -1;
+let checkingImport = false;
+let importingImages = false;
 let selectedBox = -1;
 let mode = "annotate";
 let dirty = false;
@@ -362,57 +369,197 @@ function showUploadPreview() {
     state.textContent = result
       ? result.status === "duplicate"
         ? `Duplicate of ${result.duplicateOf}`
-        : result.status === "error" ? result.error : "Ready"
+        : result.status === "error" ? result.error : result.status === "imported" ? "Imported" : "Ready"
       : "Not checked";
     row.append(thumbnail, name, state);
     preview.append(row);
   });
-  document.getElementById("upload-summary").textContent =
-    pendingFiles.length ? `${pendingFiles.length} image(s) selected for ${CLASS_TABS.find((tab) => tab.id === currentClassId).name}.` : "No files selected.";
+  if (checkedSelectionVersion === selectionVersion) {
+    const ready = importCheck.filter((item) => item?.status === "ready").length;
+    const duplicates = importCheck.filter((item) => item?.status === "duplicate").length;
+    document.getElementById("upload-summary").textContent =
+      `${ready} ready · ${duplicates} duplicate(s) · ${importCheck.length - ready - duplicates} invalid.`;
+  } else {
+    document.getElementById("upload-summary").textContent =
+      pendingFiles.length ? `${pendingFiles.length} image(s) selected for ${CLASS_TABS.find((tab) => tab.id === currentClassId).name}.` : "No files selected.";
+  }
 }
 
 function setPendingFiles(files) {
+  if (importingImages) return;
   pendingFiles = [...files];
+  selectionVersion += 1;
   importCheck = [];
+  checkedSelectionVersion = -1;
+  document.getElementById("image-upload").value = "";
+  document.getElementById("folder-upload").value = "";
   showUploadPreview();
-  document.getElementById("import-images").disabled = pendingFiles.length === 0;
+  updateImportButtons();
+}
+
+function updateImportButtons() {
+  const busy = checkingImport || importingImages;
+  document.getElementById("check-import").disabled = busy || pendingFiles.length === 0;
+  document.getElementById("import-images").disabled = busy || pendingFiles.length === 0 ||
+    (checkedSelectionVersion === selectionVersion && !importCheck.some((item) => item?.status === "ready"));
+  document.getElementById("image-upload").disabled = importingImages;
+  document.getElementById("folder-upload").disabled = importingImages;
+  document.querySelectorAll(".class-tab").forEach((tab) => {
+    tab.disabled = importingImages;
+  });
+}
+
+function fileBatches(entries) {
+  const batches = [];
+  let batch = [];
+  let batchBytes = 0;
+  entries.forEach((entry) => {
+    if (batch.length && (
+      batch.length >= MAX_IMPORT_BATCH_FILES ||
+      batchBytes + entry.file.size > MAX_IMPORT_BATCH_BYTES
+    )) {
+      batches.push(batch);
+      batch = [];
+      batchBytes = 0;
+    }
+    batch.push(entry);
+    batchBytes += entry.file.size;
+  });
+  if (batch.length) batches.push(batch);
+  return batches;
 }
 
 async function checkImport() {
-  if (!pendingFiles.length) return;
-  const form = new FormData();
-  pendingFiles.forEach((file) => form.append("files", file, file.webkitRelativePath || file.name));
-  const result = await requestJSON("/api/import/check", { method: "POST", body: form });
-  importCheck = result.results;
+  if (!pendingFiles.length || checkingImport || importingImages) return false;
+  const files = [...pendingFiles];
+  const version = selectionVersion;
+  checkingImport = true;
+  importCheck = new Array(files.length).fill(null);
+  files.forEach((file, index) => {
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      importCheck[index] = {
+        filename: file.name,
+        status: "error",
+        error: "Image exceeds the 20 MiB per-image limit.",
+      };
+    }
+  });
   showUploadPreview();
-  const ready = importCheck.filter((item) => item.status === "ready").length;
-  const duplicates = importCheck.filter((item) => item.status === "duplicate").length;
-  document.getElementById("upload-summary").textContent = `${ready} ready · ${duplicates} duplicate(s) · ${importCheck.length - ready - duplicates} invalid.`;
-  document.getElementById("import-images").disabled = ready === 0;
+  updateImportButtons();
+  let failedBatch = false;
+  try {
+    const entries = files
+      .map((file, index) => ({ file, index }))
+      .filter(({ file }) => file.size <= MAX_IMPORT_FILE_BYTES);
+    for (const batch of fileBatches(entries)) {
+      const form = new FormData();
+      batch.forEach(({ file }) => form.append("files", file, file.webkitRelativePath || file.name));
+      try {
+        const result = await requestJSON("/api/import/check", { method: "POST", body: form });
+        if (version !== selectionVersion) return false;
+        if (!Array.isArray(result.results) || result.results.length !== batch.length) {
+          throw new Error("The server returned an incomplete duplicate check.");
+        }
+        batch.forEach(({ index }, resultIndex) => {
+          importCheck[index] = result.results[resultIndex];
+        });
+      } catch (error) {
+        if (version !== selectionVersion) return false;
+        failedBatch = true;
+        batch.forEach(({ file, index }) => {
+          importCheck[index] = {
+            filename: file.name,
+            status: "error",
+            error: `Could not check image: ${error.message}`,
+          };
+        });
+      }
+      showUploadPreview();
+    }
+    if (version !== selectionVersion) return false;
+    checkedSelectionVersion = version;
+    const ready = importCheck.filter((item) => item?.status === "ready").length;
+    const duplicates = importCheck.filter((item) => item?.status === "duplicate").length;
+    const invalid = importCheck.length - ready - duplicates;
+    document.getElementById("upload-summary").textContent =
+      `${ready} ready · ${duplicates} duplicate(s) · ${invalid} invalid.`;
+    if (failedBatch) setStatus("Some images could not be checked. See the upload list for details.", "error");
+    updateImportButtons();
+    return true;
+  } finally {
+    checkingImport = false;
+    updateImportButtons();
+  }
 }
 
 async function importReadyFiles() {
-  if (!importCheck.length) await checkImport();
-  const readyFiles = pendingFiles.filter((file, index) => importCheck[index]?.status === "ready");
-  if (!readyFiles.length) return;
+  if (checkingImport || importingImages || !pendingFiles.length) return;
+  if (checkedSelectionVersion !== selectionVersion && !await checkImport()) return;
+  const files = [...pendingFiles];
+  const version = selectionVersion;
+  const results = [...importCheck];
+  const readyEntries = files
+    .map((file, index) => ({ file, index }))
+    .filter(({ index }) => results[index]?.status === "ready");
+  if (!readyEntries.length) {
+    setStatus("No checked images are ready to import. See the upload list.", "error");
+    return;
+  }
   const ratios = {
     train: Number(document.getElementById("train-ratio").value) / 100,
     val: Number(document.getElementById("val-ratio").value) / 100,
     test: Number(document.getElementById("test-ratio").value) / 100,
   };
-  const form = new FormData();
-  form.append("classId", String(currentClassId));
-  form.append("ratios", JSON.stringify(ratios));
-  readyFiles.forEach((file) => form.append("files", file, file.webkitRelativePath || file.name));
-  const result = await requestJSON("/api/import", { method: "POST", body: form });
-  const imported = result.results.filter((item) => item.status === "imported").length;
-  const duplicates = result.results.filter((item) => item.status === "duplicate").length;
-  setStatus(`Imported ${imported}; skipped ${duplicates} duplicate(s).`, "success");
-  pendingFiles = [];
-  importCheck = [];
-  showUploadPreview();
-  document.getElementById("import-images").disabled = true;
-  await Promise.all([loadImages(), refreshStats()]);
+  const classId = currentClassId;
+  importingImages = true;
+  updateImportButtons();
+  try {
+    for (const batch of fileBatches(readyEntries)) {
+      const form = new FormData();
+      form.append("classId", String(classId));
+      form.append("ratios", JSON.stringify(ratios));
+      batch.forEach(({ file }) => form.append("files", file, file.webkitRelativePath || file.name));
+      try {
+        const result = await requestJSON("/api/import", { method: "POST", body: form });
+        if (version !== selectionVersion) return;
+        if (!Array.isArray(result.results) || result.results.length !== batch.length) {
+          throw new Error("The server returned an incomplete import result.");
+        }
+        batch.forEach(({ index }, resultIndex) => {
+          results[index] = result.results[resultIndex];
+        });
+      } catch (error) {
+        if (version !== selectionVersion) return;
+        batch.forEach(({ file, index }) => {
+          results[index] = {
+            filename: file.name,
+            status: "error",
+            error: `Could not import image: ${error.message}`,
+          };
+        });
+      }
+    }
+    if (version !== selectionVersion) return;
+    const imported = results.filter((item) => item?.status === "imported").length;
+    const duplicates = results.filter((item) => item?.status === "duplicate").length;
+    const failed = results.filter((item) => item?.status === "error").length;
+    const remaining = files
+      .map((file, index) => ({ file, result: results[index] }))
+      .filter(({ result }) => result?.status === "error");
+    pendingFiles = remaining.map(({ file }) => file);
+    importCheck = remaining.map(({ result }) => result);
+    selectionVersion += 1;
+    checkedSelectionVersion = selectionVersion;
+    showUploadPreview();
+    setStatus(
+      `Imported ${imported}; skipped ${duplicates} duplicate(s); ${failed} failed. See the upload list for failures.`,
+      failed ? "error" : "success",
+    );
+    await Promise.all([loadImages(), refreshStats()]);
+  } finally {
+    importingImages = false;
+    updateImportButtons();
+  }
 }
 
 async function loadImages(keepName = "") {
@@ -1025,7 +1172,7 @@ dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragging
 dropZone.addEventListener("drop", (event) => {
   event.preventDefault();
   dropZone.classList.remove("dragging");
-  if (event.dataTransfer.files.length) setPendingFiles(event.dataTransfer.files);
+  if (!importingImages && event.dataTransfer.files.length) setPendingFiles(event.dataTransfer.files);
 });
 document.getElementById("save-ratios").addEventListener("click", async () => {
   const ratios = {
@@ -1179,6 +1326,7 @@ document.getElementById("test-tab").addEventListener("click", () => setMode("tes
 document.getElementById("training-tab").addEventListener("click", () => setMode("training"));
 document.querySelectorAll(".class-tab").forEach((button) => {
   button.addEventListener("click", async () => {
+    if (importingImages) return;
     if (dirty) await handleUnsavedChanges();
     currentClassId = Number(button.dataset.classId);
     document.querySelectorAll(".class-tab").forEach((tab) => tab.classList.toggle("active", tab === button));
