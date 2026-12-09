@@ -1,0 +1,81 @@
+# De app draait in Docker en gebruikt de MySQL-database 'groeneweide'.
+#
+# Testen (alles in Docker):  DB_HOST=db in .env en start met --profile test.
+#   De test-database laadt de tabellen uit database/ (ongewijzigd).
+# Eigen MySQL op je pc:      DB_HOST=host.docker.internal in .env.
+
+x-app: &app
+  build: .
+  # Vast platform, zodat het ook werkt op Macs met een Apple-chip (M1/M2/M3/M4).
+  platform: linux/amd64
+  environment:
+    DB_HOST: ${DB_HOST:-db}
+    DB_PORT: ${DB_PORT:-3306}
+    DB_NAME: ${DB_NAME:-groeneweide}
+    DB_USER: ${DB_USER:-kenteken}
+    DB_PASSWORD: ${DB_PASSWORD:-}
+    MODEL_PAD: /app/models/best.pt
+    MIN_BETROUWBAARHEID: ${MIN_BETROUWBAARHEID:-0.80}
+    MIN_DETECTIE_CONF: ${MIN_DETECTIE_CONF:-0.40}
+    TZ: ${TZ:-Europe/Amsterdam}
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+
+services:
+  app:
+    <<: *app
+    volumes:
+      - ./models:/app/models
+      - ./testfotos:/app/testfotos
+      - ./rapporten:/app/rapporten
+      - paddle_cache:/root/.paddlex
+
+  # AVG: wist elk uur kentekens van verlopen verblijven (dus binnen 24 uur).
+  opruimen:
+    <<: *app
+    restart: unless-stopped
+    command: ["python", "-m", "kenteken.opruimen", "--elk-uur"]
+
+  # Website met reserveren en beheer: http://localhost:8000 (alleen deze computer).
+  website:
+    <<: *app
+    restart: unless-stopped
+    environment:
+      DB_HOST: ${DB_HOST:-db}
+      DB_PORT: ${DB_PORT:-3306}
+      DB_NAME: ${DB_NAME:-groeneweide}
+      DB_USER: ${DB_USER:-kenteken}
+      DB_PASSWORD: ${DB_PASSWORD:-}
+      BEHEER_GEBRUIKER: ${BEHEER_GEBRUIKER:-bert}
+      BEHEER_WACHTWOORD: ${BEHEER_WACHTWOORD:-groeneweide}
+      TZ: ${TZ:-Europe/Amsterdam}
+    # Mo's website ongewijzigd; website_docker laat ook de camera op deze pc melden.
+    command: ["python", "-m", "kenteken.website_docker"]
+    ports:
+      - "127.0.0.1:${WEBSITE_POORT:-8000}:8000"
+
+  # Alleen voor testen: MySQL met de tabellen van groeneweide.
+  db:
+    image: mysql:8.0
+    profiles: ["test"]
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root-test}
+      MYSQL_DATABASE: ${DB_NAME:-groeneweide}
+      MYSQL_USER: ${DB_USER:-kenteken}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-}
+      TZ: ${TZ:-Europe/Amsterdam}
+    ports:
+      - "${DB_POORT_HOST:-3307}:3306"
+    volumes:
+      - test_mysql:/var/lib/mysql
+      - ./database:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  paddle_cache:
+  test_mysql:

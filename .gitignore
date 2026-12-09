@@ -1,0 +1,59 @@
+# Omgevingsvariabelen / secrets
+.env
+.env.*
+!.env.example
+
+# Claude Code lokale instellingen
+.claude/settings.local.json
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Logs
+logs/
+*.log
+
+# Build output
+dist/
+build/
+out/
+coverage/
+
+# Editors / IDE
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# AI-model en data (te groot / persoonsgegevens: niet committen)
+models/*
+!models/.gitkeep
+runs/
+data/images/
+data/labels/
+*.pt
+# Testfoto's bevatten kentekens (AVG): niet in git
+testfotos/*
+!testfotos/labels.voorbeeld.csv
+!testfotos/.gitkeep
+rapporten/
+*.egg-info/
+data/roboflow/
+data/samengevoegd/
