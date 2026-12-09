@@ -1,0 +1,9 @@
+path: "C:/Users/ephra/OneDrive/Documents/GitHub/Hi-5/runs/emergency_vehicle/datasets/manual-20261208-090208-21552"
+train: images/train
+val: images/val
+test: images/test
+names:
+  0: ambulance
+  1: politie
+  2: brandweer
+  3: voertuig

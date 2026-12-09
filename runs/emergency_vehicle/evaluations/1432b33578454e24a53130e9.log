@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "C:\Users\ephra\OneDrive\Documents\GitHub\Hi-5\evaluate_emergency_vehicle.py", line 189, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "C:\Users\ephra\OneDrive\Documents\GitHub\Hi-5\evaluate_emergency_vehicle.py", line 62, in main
+    data_path = args.data.resolve()
+                ^^^^^^^^^^^^^^^^^
+AttributeError: 'str' object has no attribute 'resolve'

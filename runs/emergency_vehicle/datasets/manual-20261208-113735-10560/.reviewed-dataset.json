@@ -1,0 +1,17 @@
+{
+  "phase": 1,
+  "classIds": [
+    3
+  ],
+  "images": {
+    "train": 138,
+    "val": 0,
+    "test": 0
+  },
+  "boxes": {
+    "ambulance": 0,
+    "politie": 0,
+    "brandweer": 0,
+    "voertuig": 300
+  }
+}

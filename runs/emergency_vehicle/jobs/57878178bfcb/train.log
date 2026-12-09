@@ -1,0 +1,11 @@
+usage: train_emergency_vehicle.py [-h] [--data DATA]
+                                  [--model {yolo11n.pt,yolo11s.pt}]
+                                  [--epochs EPOCHS] [--imgsz IMGSZ]
+                                  [--batch BATCH] [--device DEVICE]
+                                  [--patience PATIENCE] [--output OUTPUT]
+                                  [--phase {1,2,3,4}] [--run-name RUN_NAME]
+                                  [--workers WORKERS]
+                                  [--progress-file PROGRESS_FILE]
+                                  [--stop-file STOP_FILE] [--resume LAST_PT]
+                                  [--pretrained WEIGHTS]
+train_emergency_vehicle.py: error: No manually reviewed validation images are available for this phase.

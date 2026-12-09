@@ -1,0 +1,33 @@
+{
+  "phase": 2,
+  "output": "C:\\Users\\ephra\\OneDrive\\Documents\\GitHub\\Hi-5\\models\\emergency_vehicle\\phase-2-20261208-113844-29347138b411.pt",
+  "resumeFrom": null,
+  "startingCheckpoint": "C:\\Users\\ephra\\OneDrive\\Documents\\GitHub\\Hi-5\\runs\\emergency_vehicle\\train\\weights\\best.pt",
+  "jobId": "29347138b411",
+  "command": [
+    "C:\\Users\\ephra\\OneDrive\\Documents\\GitHub\\Hi-5\\.venv\\Scripts\\python.exe",
+    "-u",
+    "C:\\Users\\ephra\\OneDrive\\Documents\\GitHub\\Hi-5\\train_emergency_vehicle.py",
+    "--pretrained",
+    "C:\\Users\\ephra\\OneDrive\\Documents\\GitHub\\Hi-5\\runs\\emergency_vehicle\\train\\weights\\best.pt",
+    "--phase",
+    "2",
+    "--epochs",
+    "20",
+    "--batch",
+    "16",
+    "--imgsz",
+    "640",
+    "--patience",
+    "5",
+    "--output",
+    "C:\\Users\\ephra\\OneDrive\\Documents\\GitHub\\Hi-5\\models\\emergency_vehicle\\phase-2-20261208-113844-29347138b411.pt",
+    "--run-name",
+    "phase-2-29347138b411",
+    "--progress-file",
+    "C:\\Users\\ephra\\OneDrive\\Documents\\GitHub\\Hi-5\\runs\\emergency_vehicle\\jobs\\29347138b411\\progress.json",
+    "--stop-file",
+    "C:\\Users\\ephra\\OneDrive\\Documents\\GitHub\\Hi-5\\runs\\emergency_vehicle\\jobs\\29347138b411\\stop"
+  ],
+  "createdAt": 1796726324.0644321
+}

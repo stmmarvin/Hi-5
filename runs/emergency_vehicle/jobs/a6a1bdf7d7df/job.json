@@ -1,0 +1,33 @@
+{
+  "phase": 2,
+  "output": "C:\\Users\\ephra\\OneDrive\\Documents\\GitHub\\Hi-5\\models\\emergency_vehicle\\phase-2-20261208-090204-a6a1bdf7d7df.pt",
+  "resumeFrom": null,
+  "startingCheckpoint": "base:yolo11n.pt",
+  "jobId": "a6a1bdf7d7df",
+  "command": [
+    "C:\\Users\\ephra\\OneDrive\\Documents\\GitHub\\Hi-5\\.venv\\Scripts\\python.exe",
+    "-u",
+    "C:\\Users\\ephra\\OneDrive\\Documents\\GitHub\\Hi-5\\train_emergency_vehicle.py",
+    "--model",
+    "yolo11n.pt",
+    "--phase",
+    "2",
+    "--epochs",
+    "20",
+    "--batch",
+    "16",
+    "--imgsz",
+    "640",
+    "--patience",
+    "5",
+    "--output",
+    "C:\\Users\\ephra\\OneDrive\\Documents\\GitHub\\Hi-5\\models\\emergency_vehicle\\phase-2-20261208-090204-a6a1bdf7d7df.pt",
+    "--run-name",
+    "phase-2-a6a1bdf7d7df",
+    "--progress-file",
+    "C:\\Users\\ephra\\OneDrive\\Documents\\GitHub\\Hi-5\\runs\\emergency_vehicle\\jobs\\a6a1bdf7d7df\\progress.json",
+    "--stop-file",
+    "C:\\Users\\ephra\\OneDrive\\Documents\\GitHub\\Hi-5\\runs\\emergency_vehicle\\jobs\\a6a1bdf7d7df\\stop"
+  ],
+  "createdAt": 1796716924.2984488
+}
