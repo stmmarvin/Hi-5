@@ -1,4 +1,45 @@
 {
-  "status": "running",
-  "pid": 14220
+  "status": "completed",
+  "phase": 3,
+  "epoch": 20,
+  "epochs": 20,
+  "trainLoss": null,
+  "validationLoss": null,
+  "precision": 0.9088864104891062,
+  "recall": 0.7770649407636574,
+  "map50": 0.8349311856537152,
+  "map50_95": 0.7161386394791597,
+  "elapsedSeconds": 3811.265,
+  "remainingSeconds": 0.0,
+  "perClass": {
+    "ambulance": {
+      "precision": 0.9658335938679257,
+      "recall": 0.8709677419354839,
+      "map50": 0.8970581452555192,
+      "map50_95": 0.8276703359776972
+    },
+    "politie": {
+      "precision": 0.8773237304668894,
+      "recall": 0.7547169811320755,
+      "map50": 0.790306684474842,
+      "map50_95": 0.6289934998711436
+    },
+    "voertuig": {
+      "precision": 0.8835019071325039,
+      "recall": 0.7055100992234127,
+      "map50": 0.8174287272307843,
+      "map50_95": 0.6917520825886387
+    }
+  },
+  "classNames": {
+    "0": "ambulance",
+    "1": "politie",
+    "2": "brandweer",
+    "3": "voertuig"
+  },
+  "output": "C:\\Users\\ephra\\OneDrive\\Documents\\GitHub\\Hi-5\\models\\emergency_vehicle\\phase-3-20261209-092434-fcbd3b856630.pt",
+  "lastCheckpoint": "C:\\Users\\ephra\\OneDrive\\Documents\\GitHub\\Hi-5\\runs\\emergency_vehicle\\phase-3-fcbd3b856630\\weights\\last.pt",
+  "checkpointMetadata": "C:\\Users\\ephra\\OneDrive\\Documents\\GitHub\\Hi-5\\models\\emergency_vehicle\\phase-3-20261209-092434-fcbd3b856630.pt.json",
+  "completedAt": 1796808508.464337,
+  "returnCode": 0
 }

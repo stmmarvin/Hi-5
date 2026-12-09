@@ -1,0 +1,47 @@
+{
+  "phase": 3,
+  "classIds": [
+    0,
+    1,
+    3
+  ],
+  "classNames": [
+    "ambulance",
+    "politie",
+    "voertuig"
+  ],
+  "testValidated": false,
+  "startingCheckpoint": "yolo11n.pt",
+  "metrics": {
+    "precision": 0.9088864104891062,
+    "recall": 0.7770649407636574,
+    "map50": 0.8349311856537152,
+    "map50_95": 0.7161386394791597,
+    "perClass": {
+      "ambulance": {
+        "precision": 0.9658335938679257,
+        "recall": 0.8709677419354839,
+        "map50": 0.8970581452555192,
+        "map50_95": 0.8276703359776972
+      },
+      "politie": {
+        "precision": 0.8773237304668894,
+        "recall": 0.7547169811320755,
+        "map50": 0.790306684474842,
+        "map50_95": 0.6289934998711436
+      },
+      "voertuig": {
+        "precision": 0.8835019071325039,
+        "recall": 0.7055100992234127,
+        "map50": 0.8174287272307843,
+        "map50_95": 0.6917520825886387
+      }
+    },
+    "classNames": {
+      "0": "ambulance",
+      "1": "politie",
+      "2": "brandweer",
+      "3": "voertuig"
+    }
+  }
+}
