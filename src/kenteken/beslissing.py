@@ -24,7 +24,7 @@ class Reservering:
     id: int
     naam: str
     kenteken: str
-    landcode: str | None  # None = database kent geen landcode; dan alleen op kenteken
+    landcode: str | None
     aankomst: date
     vertrek: date
 
@@ -37,6 +37,13 @@ class Besluit:
     resultaat: Resultaat
     reden: str
     reservering: Reservering | None = None
+
+
+def _past(kandidaten: list[Kandidaat], r: Reservering) -> bool:
+    return any(
+        k.kenteken == r.kenteken and (r.landcode is None or k.landcode == r.landcode)
+        for k in kandidaten
+    )
 
 
 def beslis(
@@ -54,13 +61,7 @@ def beslis(
             f"betrouwbaarheid {betrouwbaarheid:.2f} onder drempel {drempel:.2f}",
         )
 
-    def past(r: Reservering) -> bool:
-        return any(
-            k.kenteken == r.kenteken and (r.landcode is None or k.landcode == r.landcode)
-            for k in kandidaten
-        )
-
-    gevonden = [r for r in reserveringen if past(r)]
+    gevonden = [r for r in reserveringen if _past(kandidaten, r)]
     if not gevonden:
         return Besluit(Resultaat.INTERCOM, "geen reservering voor dit kenteken")
 
@@ -68,6 +69,32 @@ def beslis(
     if len(geldig) == 1:
         return Besluit(Resultaat.OPEN, "geldige reservering", geldig[0])
     if len(geldig) > 1:
-        # Meerdere lezingen passen bij verschillende reserveringen: niet gokken.
         return Besluit(Resultaat.INTERCOM, "meerdere reserveringen mogelijk")
     return Besluit(Resultaat.INTERCOM, "buiten reserveringsperiode", gevonden[0])
+
+
+def beslis_uitrit(
+    kandidaten: list[Kandidaat],
+    reserveringen: list[Reservering],
+    betrouwbaarheid: float,
+    vandaag: date,
+    drempel: float,
+) -> Besluit:
+    """Uitrit: de slagboom gaat altijd open, niemand wordt opgesloten.
+
+    Herkent de camera een gast, dan hoort die reservering bij het besluit,
+    zodat het vertrek ('B') in camerareg vastgelegd kan worden.
+    """
+    if not kandidaten or betrouwbaarheid < drempel:
+        return Besluit(Resultaat.OPEN, "kenteken niet herkend")
+    gevonden = [r for r in reserveringen if _past(kandidaten, r)]
+    lopend = [r for r in gevonden if r.is_geldig_op(vandaag)]
+    if len(lopend) == 1:
+        r = lopend[0]
+        return Besluit(Resultaat.OPEN, "vertrekdag" if r.vertrek == vandaag else "even weg, komt terug", r)
+    if len(lopend) > 1:
+        return Besluit(Resultaat.OPEN, "meerdere reserveringen mogelijk")
+    verlopen = sorted((r for r in gevonden if r.vertrek < vandaag), key=lambda r: r.vertrek)
+    if verlopen:
+        return Besluit(Resultaat.OPEN, "na de vertrekdatum", verlopen[-1])
+    return Besluit(Resultaat.OPEN, "geen gast")

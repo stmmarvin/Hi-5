@@ -31,7 +31,6 @@ def main(argv: list[str] | None = None) -> int:
 
     kenteken = normaliseer(args.kenteken)
     with verbinding() as conn, conn.cursor() as cur:
-        # Zelfde kenteken in dezelfde periode? Dan niet nog een keer (1 kenteken per verblijf).
         cur.execute(
             "SELECT b.bezoeker_id, v.aankomstdatum, v.vertrekdatum FROM bezoekers b "
             "JOIN verblijven v ON v.bezoeker_id = b.bezoeker_id "

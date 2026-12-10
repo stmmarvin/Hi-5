@@ -6,6 +6,7 @@ niet bij de webcam). De database mag wel in Docker draaien.
     python -m kenteken.camera --lijst            welke camera's zijn er?
     python -m kenteken.camera --camera 0         camera 0 gebruiken
     python -m kenteken.camera --camera rtsp://gebruiker:wachtwoord@192.168.1.20/stream
+    python -m kenteken.camera --richting uit     camera bij de uitrit (legt vertrek vast)
 
 Stoppen: druk op Q (of Esc) in het camerabeeld.
 """
@@ -17,12 +18,12 @@ import sys
 import time
 from datetime import date, datetime
 
-os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")  # geen ruis bij het zoeken naar camera's
+os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")
 
-import cv2  # noqa: E402
+import cv2
 
 from kenteken import config, live
-from kenteken.beslissing import Besluit, Resultaat, beslis
+from kenteken.beslissing import Besluit, Resultaat, beslis, beslis_uitrit
 from kenteken.database import log_camerareg, verbinding, zoek_reserveringen
 from kenteken.pipeline import Lezing, laad_modellen, lees_kenteken
 from kenteken.stemmen import Stemmer
@@ -30,9 +31,9 @@ from kenteken.stemmen import Stemmer
 VENSTER = "Slagboom - kentekenherkenning (Q = stoppen)"
 GROEN, ROOD, GEEL, GRIJS, WIT = (0, 160, 0), (0, 0, 210), (0, 190, 255), (90, 90, 90), (255, 255, 255)
 
-TOON_RESULTAAT_S = 5          # hoe lang OPEN/INTERCOM in beeld blijft
-ZELFDE_KENTEKEN_NEGEREN_S = 30  # zelfde auto niet meteen opnieuw verwerken
-GEEN_KENTEKEN_RESET_S = 1.0   # auto weg -> opnieuw beginnen
+TOON_RESULTAAT_S = 5
+ZELFDE_KENTEKEN_NEGEREN_S = 30
+GEEN_KENTEKEN_RESET_S = 1.0
 
 
 def _open(bron: str) -> cv2.VideoCapture:
@@ -73,24 +74,32 @@ def _teken_lezing(frame, lezing: Lezing) -> None:
     cv2.putText(frame, label, (x1, max(80, y1 - 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.8, GEEL, 2, cv2.LINE_AA)
 
 
-def _beslis_en_log(lezing: Lezing, vandaag: date, loggen: bool) -> Besluit:
+def _beslis_en_log(lezing: Lezing, vandaag: date, loggen: bool, uitrit: bool = False) -> Besluit:
+    regels = beslis_uitrit if uitrit else beslis
+    gebeurtenis = config.GEBEURTENIS_VERTREK if uitrit else config.GEBEURTENIS_AANKOMST
     with verbinding() as conn:
         reserveringen = zoek_reserveringen(conn, lezing.kandidaten)
-        besluit = beslis(lezing.kandidaten, reserveringen, lezing.betrouwbaarheid, vandaag, config.MIN_BETROUWBAARHEID)
+        besluit = regels(lezing.kandidaten, reserveringen, lezing.betrouwbaarheid, vandaag, config.MIN_BETROUWBAARHEID)
         if loggen:
-            log_camerareg(conn, besluit, datetime.now())
+            log_camerareg(conn, besluit, datetime.now(), gebeurtenis)
     return besluit
 
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Live kentekenherkenning met een camera.")
-    p.add_argument("--camera", default=config.CAMERA,
-                   help=f"cameranummer (0, 1, 2 ...) of adres (rtsp://...). Standaard uit .env: {config.CAMERA}")
+    p.add_argument("--camera", default=None,
+                   help=f"cameranummer (0, 1, 2 ...) of adres (rtsp://...). Standaard uit .env: "
+                        f"CAMERA={config.CAMERA} (ingang), CAMERA_UITRIT={config.CAMERA_UITRIT} (uitrit)")
     p.add_argument("--lijst", action="store_true", help="toon welke camera's er zijn")
+    p.add_argument("--richting", choices=["in", "uit"], default=config.CAMERA_RICHTING,
+                   help="in = ingang (standaard), uit = uitrit: slagboom gaat altijd open en vertrek wordt vastgelegd")
     p.add_argument("--stemmen", type=int, default=3, help="hoe vaak dezelfde lezing nodig is (standaard 3)")
     p.add_argument("--datum", type=date.fromisoformat, default=None, help="simuleer een andere datum")
     p.add_argument("--niet-loggen", action="store_true", help="niet opslaan in camerareg")
     args = p.parse_args(argv)
+
+    if args.camera is None:
+        args.camera = config.CAMERA_UITRIT if args.richting == "uit" else config.CAMERA
 
     if args.lijst:
         cameras = lijst_cameras()
@@ -111,16 +120,17 @@ def main(argv: list[str] | None = None) -> int:
 
     print("Modellen laden (eerste keer kan even duren)...")
     laad_modellen()
-    print("Camera draait. Houd een kenteken voor de camera. Stoppen: Q in het camerabeeld.")
+    uitrit = args.richting == "uit"
+    plek = "UITRIT" if uitrit else "INGANG"
+    print(f"Camera bij de {'uitrit' if uitrit else 'ingang'} draait. Houd een kenteken voor de camera. "
+          "Stoppen: Q in het camerabeeld.")
 
     stemmer = Stemmer(nodig=args.stemmen)
     eerste_detectie: float | None = None
     laatst_gezien = 0.0
-    resultaat: tuple[str, tuple, float] | None = None  # (tekst, kleur, tonen tot)
-    recent: dict = {}  # (kenteken, land) -> tijdstip verwerkt
-    # Live doorgeven aan het beheer op de website. Geen camera-adres meesturen:
-    # bij een IP-camera staat daar het wachtwoord in.
-    hartslag = live.Hartslag(f"camera {args.camera}" if str(args.camera).isdigit() else "IP-camera")
+    resultaat: tuple[str, tuple, float] | None = None
+    recent: dict = {}
+    hartslag = live.Hartslag(f"camera {args.camera}" if str(args.camera).isdigit() else "IP-camera", args.richting)
 
     try:
         while True:
@@ -144,33 +154,40 @@ def main(argv: list[str] | None = None) -> int:
                     verstreken = time.monotonic() - eerste_detectie
 
                     if akkoord and nu - recent.get(akkoord, float("-inf")) > ZELFDE_KENTEKEN_NEGEREN_S:
-                        besluit = _beslis_en_log(lezing, args.datum or date.today(), not args.niet_loggen)
+                        besluit = _beslis_en_log(lezing, args.datum or date.today(), not args.niet_loggen, uitrit)
                         verstreken = time.monotonic() - eerste_detectie
                         recent[akkoord] = nu
                         kenteken = f"{akkoord[0]} ({akkoord[1]})"
-                        if besluit.resultaat is Resultaat.OPEN:
+                        if uitrit:
+                            wie = besluit.reservering.naam if besluit.reservering else besluit.reden
+                            resultaat = (f"UITRIT OPEN - {kenteken}: {wie}", GROEN, nu + TOON_RESULTAAT_S)
+                        elif besluit.resultaat is Resultaat.OPEN:
                             resultaat = (f"SLAGBOOM OPEN - {kenteken}", GROEN, nu + TOON_RESULTAAT_S)
                         else:
                             resultaat = (f"INTERCOM - {kenteken}: {besluit.reden}", ROOD, nu + TOON_RESULTAAT_S)
                         print(f"[{datetime.now():%H:%M:%S}] {kenteken} -> {besluit.resultaat.value} "
                               f"({besluit.reden}) in {verstreken:.2f} s")
                         live.meld({
-                            "soort": "besluit", "bron": hartslag.bron,
+                            "soort": "besluit", "bron": hartslag.bron, "richting": args.richting,
                             "resultaat": besluit.resultaat.value, "reden": besluit.reden,
                             "kenteken": akkoord[0], "land": akkoord[1],
                             "naam": besluit.reservering.naam
-                            if besluit.resultaat is Resultaat.OPEN and besluit.reservering else "",
+                            if besluit.reservering and (uitrit or besluit.resultaat is Resultaat.OPEN) else "",
                         })
                         stemmer.reset()
                         eerste_detectie = None
                     elif akkoord:
-                        stemmer.reset()  # zelfde auto staat er nog: niet opnieuw verwerken
+                        stemmer.reset()
                         eerste_detectie = None
                     elif verstreken > config.MAX_VERWERKINGSTIJD_S:
-                        resultaat = ("INTERCOM - kenteken niet herkend binnen 3 s", ROOD, nu + TOON_RESULTAAT_S)
+                        if uitrit:
+                            resultaat = ("UITRIT OPEN - kenteken niet herkend", GROEN, nu + TOON_RESULTAAT_S)
+                        else:
+                            resultaat = ("INTERCOM - kenteken niet herkend binnen 3 s", ROOD, nu + TOON_RESULTAAT_S)
                         print(f"[{datetime.now():%H:%M:%S}] niet herkend binnen "
-                              f"{config.MAX_VERWERKINGSTIJD_S:.0f} s -> INTERCOM")
-                        live.meld({"soort": "besluit", "bron": hartslag.bron, "resultaat": "INTERCOM",
+                              f"{config.MAX_VERWERKINGSTIJD_S:.0f} s -> {'OPEN (uitrit)' if uitrit else 'INTERCOM'}")
+                        live.meld({"soort": "besluit", "bron": hartslag.bron, "richting": args.richting,
+                                   "resultaat": "OPEN" if uitrit else "INTERCOM",
                                    "reden": "kenteken niet herkend binnen 3 s"})
                         stemmer.reset()
                         eerste_detectie = None
@@ -183,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
             elif eerste_detectie is not None:
                 _balk(frame, "Kenteken lezen...", GEEL)
             else:
-                _balk(frame, "Wachten op auto...", GRIJS)
+                _balk(frame, f"{plek}: wachten op auto...", GRIJS)
 
             cv2.imshow(VENSTER, frame)
             toets = cv2.waitKey(1) & 0xFF
@@ -194,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         cap.release()
         cv2.destroyAllWindows()
-        live.meld({"soort": "uit"}, wacht=True)
+        live.meld({"soort": "uit", "richting": args.richting}, wacht=True)
     return 0
 
 

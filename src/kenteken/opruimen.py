@@ -32,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     while True:
         try:
             _ruim_op(date.today())
-        except Exception as e:  # database even niet bereikbaar: volgend uur opnieuw
+        except Exception as e:
             print(f"Opruimen mislukt: {e}", file=sys.stderr, flush=True)
         time.sleep(3600)
 

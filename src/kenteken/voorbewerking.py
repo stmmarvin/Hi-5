@@ -4,7 +4,6 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-# HSV-bereik voor het blauw van de EU-strook (en de Franse regiostrook).
 _BLAUW_MIN = (95, 80, 40)
 _BLAUW_MAX = (135, 255, 255)
 

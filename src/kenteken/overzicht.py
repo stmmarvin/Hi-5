@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 
 from kenteken.database import overzicht, verbinding
 
-VERVERS_S = 30  # pagina ververst zichzelf elke 30 seconden
+VERVERS_S = 30
 
 _STIJL = """
 :root { --groen:#1f7a3a; --groen-licht:#e7f4ea; --oranje:#b45309; --oranje-licht:#fdf0e1;
@@ -181,7 +181,7 @@ Staat de database aan? (Docker Desktop starten en <code>docker compose --profile
 
 
 class _Handler(BaseHTTPRequestHandler):
-    def do_GET(self):  # noqa: N802 (naam is vastgelegd door http.server)
+    def do_GET(self):
         url = urlparse(self.path)
         if url.path != "/":
             self.send_error(404, "Pagina bestaat niet")
@@ -195,7 +195,7 @@ class _Handler(BaseHTTPRequestHandler):
             with verbinding() as conn:
                 pagina = maak_pagina(overzicht(conn, dag), dag, vandaag)
             status = 200
-        except Exception as e:  # database uit: nette melding i.p.v. crash
+        except Exception as e:
             pagina, status = _foutpagina(str(e)), 503
         data = pagina.encode("utf-8")
         self.send_response(status)
@@ -205,7 +205,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def log_message(self, *args):  # geen regel per bezoek in de terminal
+    def log_message(self, *args):
         pass
 
 

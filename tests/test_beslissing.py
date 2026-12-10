@@ -56,7 +56,6 @@ def test_lage_betrouwbaarheid_intercom():
 
 def test_8_zelfde_kenteken_ander_land_intercom():
     belgisch = res(3, "ABC123", "B", -1, 3)
-    # Strook zegt D, reservering is Belgisch
     assert besluit("ABC 123", [belgisch], band="D").resultaat is Resultaat.INTERCOM
 
 
@@ -66,14 +65,12 @@ def test_9_ingetypt_met_streepjes_komt_overeen():
 
 
 def test_meerdere_mogelijke_reserveringen_intercom():
-    # OCR-tekst past op twee verschillende geldige reserveringen: niet gokken
     a = res(5, "MAB1234", "D", -1, 3)
     b = res(6, "MABI234", "D", -1, 3)
     assert besluit("MAB1234", [a, b]).resultaat is Resultaat.INTERCOM
 
 
 def test_database_zonder_landcode_matcht_op_kenteken():
-    # De bestaande database 'groeneweide' slaat geen landcode op.
     zonder_land = Reservering(7, "gast 7", "AB123CD", None, VANDAAG, VANDAAG + timedelta(days=2))
     assert besluit("AB-123-CD", [zonder_land]).resultaat is Resultaat.OPEN
 

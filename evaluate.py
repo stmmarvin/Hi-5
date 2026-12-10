@@ -21,11 +21,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
-import cv2  # noqa: E402
+import cv2
 
-from kenteken import config  # noqa: E402
-from kenteken.landcode import normaliseer  # noqa: E402
-from kenteken.pipeline import laad_modellen, lees_kenteken  # noqa: E402
+from kenteken import config
+from kenteken.landcode import normaliseer
+from kenteken.pipeline import laad_modellen, lees_kenteken
 
 DOEL_NAUWKEURIGHEID = 0.95
 
@@ -60,9 +60,7 @@ def main() -> int:
             "band": lezing.band_code or "-",
             "betrouwbaarheid": lezing.betrouwbaarheid,
             "tijd": lezing.verwerkingstijd_s,
-            # Systeem: slagboom zou opengaan als dit kenteken gereserveerd is.
             "correct": zeker and verwacht in sleutels,
-            # Strikt: de eerste kandidaat is precies goed.
             "top1": zeker and bool(sleutels) and sleutels[0] == verwacht,
         })
 

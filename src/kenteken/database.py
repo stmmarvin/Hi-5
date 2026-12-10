@@ -20,7 +20,6 @@ from kenteken import config
 from kenteken.beslissing import Besluit, Reservering, Resultaat
 from kenteken.landcode import Kandidaat, is_geldig_voor_invoer, normaliseer
 
-# Kenteken uit de database in dezelfde vorm als normaliseer() in Python.
 _KENTEKEN_NORM = "REGEXP_REPLACE(UPPER(b.kenteken), '[^A-Z0-9]', '')"
 
 _SELECT_VERBLIJF = (
@@ -55,12 +54,10 @@ def verbinding():
 def _naar_reservering(rij: dict) -> Reservering:
     return Reservering(
         id=rij["bezoeker_id"], naam=rij["naam"], kenteken=rij["kenteken"],
-        landcode=None,  # de database slaat (nog) geen landcode op
+        landcode=None,
         aankomst=rij["aankomstdatum"], vertrek=rij["vertrekdatum"],
     )
 
-
-# --- Slagboom -----------------------------------------------------------------
 
 def zoek_reserveringen(conn, kandidaten: list[Kandidaat]) -> list[Reservering]:
     kentekens = sorted({k.kenteken for k in kandidaten[: config.MAX_KANDIDATEN]})
@@ -72,27 +69,26 @@ def zoek_reserveringen(conn, kandidaten: list[Kandidaat]) -> list[Reservering]:
         return [_naar_reservering(r) for r in cur.fetchall()]
 
 
-def log_camerareg(conn, besluit: Besluit, tijdstip: datetime) -> int | None:
-    """Aankomst ('A') opslaan in camerareg als de slagboom opengaat.
+def log_camerareg(conn, besluit: Besluit, tijdstip: datetime,
+                  gebeurtenis: str = config.GEBEURTENIS_AANKOMST) -> int | None:
+    """Aankomst ('A') of vertrek ('B') opslaan in camerareg als de slagboom opengaat
+    voor een gast.
 
-    Bij intercom is er (nog) geen aankomst: dan wordt niets opgeslagen, dus
-    ook geen kenteken van onbekende auto's (AVG).
+    Bij intercom of een onbekende auto wordt niets opgeslagen, dus ook geen
+    kenteken van onbekende auto's (AVG).
     """
     if besluit.resultaat is not Resultaat.OPEN or besluit.reservering is None:
         return None
     kenteken = besluit.reservering.kenteken
     with conn.cursor() as cur:
-        # camerareg_id heeft geen AUTO_INCREMENT: volgend nummer zelf bepalen.
         cur.execute("SELECT COALESCE(MAX(camerareg_id), 0) + 1 AS id FROM camerareg FOR UPDATE")
         nieuw_id = cur.fetchone()["id"]
         cur.execute(
             "INSERT INTO camerareg (camerareg_id, kenteken, tijdstip, gebeurtenis) VALUES (%s, %s, %s, %s)",
-            (nieuw_id, kenteken, tijdstip.replace(microsecond=0), config.GEBEURTENIS_AANKOMST),
+            (nieuw_id, kenteken, tijdstip.replace(microsecond=0), gebeurtenis),
         )
     return nieuw_id
 
-
-# --- Receptie -----------------------------------------------------------------
 
 def lijst_verblijven(conn) -> list[dict]:
     with conn.cursor() as cur:
@@ -117,7 +113,6 @@ def wijzig_kenteken(conn, bezoeker_id: int, kenteken: str, landcode: str, vandaa
         if verblijf["vertrekdatum"] < vandaag:
             raise ValueError("Verblijf is voorbij; kenteken kan niet meer gewijzigd worden.")
 
-        # 1 kenteken mag niet bij twee verblijven in dezelfde periode horen.
         cur.execute(
             f"{_SELECT_VERBLIJF} WHERE {_KENTEKEN_NORM} = %s AND b.bezoeker_id <> %s "
             "AND v.aankomstdatum <= %s AND v.vertrekdatum >= %s",
@@ -131,8 +126,6 @@ def wijzig_kenteken(conn, bezoeker_id: int, kenteken: str, landcode: str, vandaa
 
         cur.execute("UPDATE bezoekers SET kenteken = %s WHERE bezoeker_id = %s", (k, bezoeker_id))
 
-
-# --- Overzichtsportaal (alleen lezen) -----------------------------------------
 
 _CAMERAREG_NORM = "REGEXP_REPLACE(UPPER(c.kenteken), '[^A-Z0-9]', '')"
 
@@ -180,8 +173,6 @@ def overzicht(conn, dag: date) -> dict:
     }
 
 
-# --- AVG ----------------------------------------------------------------------
-
 def verwijder_verlopen_kentekens(conn, vandaag: date) -> int:
     """Wist het kenteken van bezoekers van wie de vertrekdatum voorbij is,
     en uit hun camerareg-regels tijdens dat verblijf.
@@ -189,7 +180,6 @@ def verwijder_verlopen_kentekens(conn, vandaag: date) -> int:
     Naam en verblijf blijven staan (die vallen buiten deze user story).
     """
     with conn.cursor() as cur:
-        # Eerst camerareg, want daarvoor is het kenteken van de bezoeker nog nodig.
         cur.execute(
             "UPDATE camerareg c "
             f"JOIN bezoekers b ON REGEXP_REPLACE(UPPER(c.kenteken), '[^A-Z0-9]', '') = {_KENTEKEN_NORM} "

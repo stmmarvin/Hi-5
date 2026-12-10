@@ -20,7 +20,7 @@ class Lezing:
     detectie_conf: float = 0.0
     kandidaten: list[Kandidaat] = field(default_factory=list)
     verwerkingstijd_s: float = 0.0
-    box: tuple[int, int, int, int] | None = None  # plek van het kenteken in de foto
+    box: tuple[int, int, int, int] | None = None
 
 
 def laad_modellen() -> None:
@@ -44,7 +44,6 @@ def lees_kenteken(img: np.ndarray) -> Lezing:
     plaat = max(platen, key=lambda d: d.conf)
     kern, band = splits_blauwe_stroken(snijd_uit(img, plaat.box))
 
-    # Landcode: eerst een door YOLO gevonden EU-strook, anders de blauwe strook links.
     band_code = None
     banden = [d for d in detecties if detectie.is_eu_band(d) and detectie.ligt_binnen(d.box, plaat.box)]
     if banden:

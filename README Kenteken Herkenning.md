@@ -51,6 +51,7 @@ Verwacht: **`>>> SLAGBOOM OPEN`** (als het kenteken op de foto bij een ingeschre
 | `.\camera.bat --lijst` | `./camera.sh --lijst` |
 | `.\camera.bat --camera 0` | `./camera.sh --camera 0` |
 | `.\camera.bat` *(camera uit `.env`)* | `./camera.sh` |
+| `.\camera-uitrit.bat` *(camera bij de uitrit, `CAMERA_UITRIT` uit `.env`)* | `./camera-uitrit.sh` |
 
 Of met `(.venv)` aan:
 ```

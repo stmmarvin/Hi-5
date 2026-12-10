@@ -6,8 +6,10 @@
   <title>Reserveren · Boerencamping De Groene Weide</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..600&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bitter:ital,wght@0,300..700;1,300..700&family=DM+Mono:wght@400;500&family=Nunito+Sans:ital,opsz,wght@0,6..12,400..800;1,6..12,400..800&display=swap" rel="stylesheet">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
+  <script>try{document.documentElement.dataset.thema=localStorage.getItem("groeneweide_thema")||(matchMedia("(prefers-color-scheme: dark)").matches?"donker":"licht")}catch(e){}</script>
 </head>
 <body>
 <main>
@@ -187,7 +189,6 @@
 
   el("landcode").innerHTML = KENTEKEN_LANDEN
     .map(([code, naam]) => `<option value="${code}" title="${naam}">${code}</option>`).join("");
-  // Plaat krijgt de kleur van het land (NL geel, de meeste andere landen wit)
   function werkPlaatBij() {
     const land = el("landcode").value;
     el("kenteken").closest(".plaat").dataset.land = land;
@@ -234,7 +235,7 @@
     const melding = el("beschikbaar-melding");
 
     if (!p || seizoenFout(aankomst, vertrek)) {
-      beschikbaarVraag++; // lopende vraag niet meer tonen
+      beschikbaarVraag++;
       box.innerHTML = `<h3>Groene Weide · Bon</h3>
         <p class="leeg-bon">Kies een verblijf, data<br>en aantal personen.</p>`;
       melding.innerHTML = "";
@@ -263,7 +264,7 @@
       if (vraag === beschikbaarVraag) melding.innerHTML = `<div class="melding melding-fout">${escapeHtml(fout.message)}</div>`;
       return;
     }
-    if (vraag !== beschikbaarVraag) return; // er is al een nieuwere vraag
+    if (vraag !== beschikbaarVraag) return;
     melding.innerHTML = vrij > 0
       ? `<div class="melding melding-succes">✔ Beschikbaar: ${v.naam}: nog ${vrij} van ${v.aantal} vrij in deze periode.</div>`
       : `<div class="melding melding-fout">✖ Helaas, er is geen plek meer vrij in deze periode. <a href="beschikbaarheid.html?aankomst=${aankomst}&vertrek=${vertrek}">Kies andere data</a>.</div>`;
@@ -318,7 +319,6 @@
       return;
     }
 
-    // De bevestigingspagina toont de boeking uit deze sessie (niet opvraagbaar via een link)
     sessionStorage.setItem(BOEKING_KEY, JSON.stringify(r));
     location.href = `bevestiging.html?nummer=${encodeURIComponent(r.nummer)}`;
   });
