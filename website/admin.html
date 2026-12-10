@@ -450,7 +450,7 @@
     }
     el("camera-live").innerHTML = c.aan
       ? `<span class="lampje"></span><span><strong>Camera aan</strong> <span class="hint">${escapeHtml(c.bron || "")}</span></span><span class="camera-laatste">${laatste}</span>`
-      : `<span class="lampje"></span><span><strong>Camera uit</strong> <span class="hint">${c.laatst_gezien ? `laatst aan om ${tijdKort(c.laatst_gezien)}` : "start camera.bat om de slagboom te bewaken"}</span></span>${m ? `<span class="camera-laatste">${laatste}</span>` : ""}`;
+      : `<span class="lampje"></span><span><strong>Camera uit</strong> <span class="hint">${c.laatst_gezien ? `laatst aan om ${tijdKort(c.laatst_gezien)}` : ""}</span></span>${m ? `<span class="camera-laatste">${laatste}</span>` : ""}`;
   }
 
   function renderStats() {

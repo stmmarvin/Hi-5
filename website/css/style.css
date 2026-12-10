@@ -387,26 +387,28 @@ section { padding: 7rem 0; }
 
 .site-footer { background: var(--bos); color: rgba(244,238,226,.75); padding: 5rem 0 1.5rem; border-top: 1px solid rgba(244,238,226,.1); }
 .footer-grid { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 2rem; }
-.site-footer h4 { color: var(--lime); margin: 0 0 1rem; font-family: var(--mono); font-weight: 400; font-size: .75rem; letter-spacing: .12em; text-transform: uppercase; }
+.site-footer h4 { color: var(--lime); margin: 0 0 1rem; font-family: var(--mono); font-weight: 700; font-size: .74rem; letter-spacing: .1em; text-transform: uppercase; }
 .site-footer ul { list-style: none; padding: 0; margin: 0; display: grid; gap: .45rem; }
 .site-footer a { text-decoration: none; }
 .site-footer a:hover { color: var(--lime); }
 .site-footer .citaat { font-family: var(--serif); font-size: 1.6rem; font-style: italic; color: var(--licht); line-height: 1.2; margin: 0; max-width: 18ch; }
 .woordmerk {
   font-family: var(--serif);
-  font-weight: 300;
-  font-size: clamp(3rem, 13.5vw, 13rem);
-  letter-spacing: -.06em;
-  line-height: .8;
-  margin: 4rem 0 1.5rem;
-  color: transparent;
-  -webkit-text-stroke: 1.2px rgba(244,238,226,.35);
+  font-weight: 400;
+  font-size: clamp(3rem, 12.5vw, 12rem);
+  letter-spacing: -.045em;
+  line-height: .85;
+  margin: 4.5rem 0 1.8rem;
+  color: var(--licht);
   white-space: nowrap;
   text-align: center;
   user-select: none;
 }
-.woordmerk em { -webkit-text-stroke: 0; color: var(--lime); }
-.footer-onder { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 1rem; padding-top: 1.2rem; border-top: 1px solid rgba(244,238,226,.15); }
+.woordmerk em { font-style: italic; font-weight: 400; color: var(--lime); }
+.site-footer li, .site-footer li a { color: #fff; }
+.site-footer li a:hover { color: var(--lime); }
+.site-footer .footer-wie { margin: .8rem 0 0; color: var(--lime); }
+.footer-onder { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 1rem; padding-top: 1.2rem; border-top: 1px solid rgba(244,238,226,.15); color: var(--lime); }
 @media (max-width: 800px) { .footer-grid { grid-template-columns: 1fr 1fr; } }
 
 .pagina-kop {

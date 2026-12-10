@@ -264,7 +264,7 @@ function renderLayout() {
         <div>
           <h4>Boerencamping</h4>
           <p class="citaat">“Hier ruik je ’s ochtends nog het gras.”</p>
-          <p class="mono" style="margin-top:.8rem;##e3d5a5 (0, 0, 0, 0.5)">— Boer Bert</p>
+          <p class="mono footer-wie">— Boer Bert</p>
         </div>
         <div>
 
