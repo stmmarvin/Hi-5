@@ -136,8 +136,18 @@ def controleer(invoer: dict) -> dict:
             "van": van, "tot": tot, "opmerking": tekst["opmerking"][:200] or None}
 
 
+def _niet_dubbel(conn, kenteken: str, toegang_id: int | None) -> None:
+    with conn.cursor() as cur:
+        cur.execute("SELECT naam FROM toegang WHERE kenteken = %s AND toegang_id <> %s LIMIT 1",
+                    (kenteken, toegang_id or 0))
+        rij = cur.fetchone()
+    if rij:
+        raise Ongeldig({"kenteken": f"Dit kenteken staat al op de lijst bij {rij['naam']}. Pas die aan met Wijzig."})
+
+
 def voeg_toe(conn, t: dict) -> int:
     zorg_voor_tabel(conn)
+    _niet_dubbel(conn, t["kenteken"], None)
     with conn.cursor() as cur:
         cur.execute(
             "INSERT INTO toegang (naam, soort, kenteken, landcode, dagen, van, tot, opmerking) "
@@ -149,6 +159,7 @@ def voeg_toe(conn, t: dict) -> int:
 
 def wijzig(conn, toegang_id: int, t: dict) -> bool:
     zorg_voor_tabel(conn)
+    _niet_dubbel(conn, t["kenteken"], toegang_id)
     with conn.cursor() as cur:
         n = cur.execute(
             "UPDATE toegang SET naam=%s, soort=%s, kenteken=%s, landcode=%s, dagen=%s, van=%s, tot=%s, opmerking=%s "

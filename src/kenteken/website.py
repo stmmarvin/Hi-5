@@ -258,12 +258,13 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True})
         try:
             t = toegang.controleer(invoer)
+            if nummer is None:
+                nummer = self._database(lambda conn: toegang.voeg_toe(conn, t))
+                return self._json(201, {"id": nummer})
+            gelukt = self._database(lambda conn: toegang.wijzig(conn, nummer, t))
         except reserveringen.Ongeldig as e:
             return self._json(400, {"fout": "Controleer de rood gemarkeerde velden.", "fouten": e.velden})
-        if nummer is None:
-            nummer = self._database(lambda conn: toegang.voeg_toe(conn, t))
-            return self._json(201, {"id": nummer})
-        if not self._database(lambda conn: toegang.wijzig(conn, nummer, t)):
+        if not gelukt:
             return self._json(404, {"fout": "Deze toegang bestaat niet meer."})
         self._json(200, {"id": nummer})
 

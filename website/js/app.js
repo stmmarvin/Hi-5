@@ -262,11 +262,12 @@ function renderLayout() {
     <div class="container">
       <div class="footer-grid">
         <div>
-          <h4>Boerencamping sinds 1987</h4>
+          <h4>Boerencamping</h4>
           <p class="citaat">“Hier ruik je ’s ochtends nog het gras.”</p>
-          <p class="mono" style="margin-top:.8rem;color:rgba(244,238,226,.5)">— Boer Bert</p>
+          <p class="mono" style="margin-top:.8rem;##e3d5a5 (0, 0, 0, 0.5)">— Boer Bert</p>
         </div>
         <div>
+
           <h4>Vind ons</h4>
           <ul>
             <li>Boer Bert · Weideweg 12</li>
@@ -277,7 +278,7 @@ function renderLayout() {
         <div>
           <h4>Contact</h4>
           <ul>
-            <li><a href="tel:0123456789">012 – 345 67 89</a></li>
+            <li><a href="tel:0123456789">012 – 527 459 7</a></li>
             <li><a href="mailto:info@degroeneweide.nl">info@degroeneweide.nl</a></li>
             <li>Receptie in het woonhuis, 09:00 – 18:00</li>
             <li><a href="https://www.facebook.com/" target="_blank" rel="noopener">Volg ons op Facebook</a></li>

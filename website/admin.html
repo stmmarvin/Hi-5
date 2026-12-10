@@ -59,7 +59,7 @@
             <button class="tab" data-tab="kentekens" role="tab">Kentekens</button>
             <button class="tab" data-tab="uitrijden" role="tab">Uitrijden</button>
             <button class="tab" data-tab="slagboom" role="tab">Slagboom</button>
-            <button class="tab" data-tab="toegang" role="tab">Medewerkers</button>
+            <button class="tab" data-tab="toegang" role="tab">Kenteken toevoegen</button>
           </div>
           <label class="uitrij-dag" id="uitrij-dag" hidden><span class="mono">Dag</span><input type="date" id="uitrij-datum"></label>
           <input type="search" class="zoekbalk" id="zoek" placeholder="Zoek op naam, e-mail, kenteken of boekingsnummer">
@@ -74,7 +74,6 @@
         <form class="toegang-form" id="toegang-form" hidden novalidate>
           <div class="toegang-kop">
             <h3 class="tabel-kop" id="toegang-titel">Kenteken toevoegen</h3>
-            <p class="hint">Deze kentekens mogen op de gekozen dagen en tijden zonder reservering naar binnen.</p>
           </div>
           <div class="form-rij">
             <div class="veld">
@@ -126,7 +125,6 @@
           <div class="toegang-knoppen">
             <button type="submit" class="btn btn-lime btn-klein" id="t-opslaan">Toevoegen</button>
             <button type="button" class="btn btn-rand btn-klein" id="t-annuleer" hidden>Annuleren</button>
-            <span class="hint" id="t-nacht" hidden>Eindtijd ligt voor de begintijd: geldt tot de volgende ochtend.</span>
           </div>
           <div id="toegang-melding"></div>
         </form>
@@ -248,13 +246,6 @@
   const zetDagen = dagen => el("t-dagen").querySelectorAll("input").forEach(i => { i.checked = dagen.includes(i.value); });
   document.querySelectorAll(".snelkeuze button").forEach(b => b.addEventListener("click", () => zetDagen(b.dataset.dagen)));
 
-  function nachtHint() {
-    const van = el("t-van").value, tot = el("t-tot").value;
-    el("t-nacht").hidden = !(van && tot && tot < van);
-  }
-  el("t-van").addEventListener("input", nachtHint);
-  el("t-tot").addEventListener("input", nachtHint);
-
   const TOEGANG_VELDEN = { naam: "t-naam", soort: "t-soort", kenteken: "t-kenteken", dagen: "t-dagen", van: "t-van", tot: "t-tot" };
   function toegangFouten(fouten = {}) {
     Object.entries(TOEGANG_VELDEN).forEach(([veld, id]) => {
@@ -271,7 +262,6 @@
     el("t-van").value = "07:00";
     el("t-tot").value = "18:00";
     plaatBijwerken();
-    nachtHint();
     toegangFouten();
     el("toegang-titel").textContent = "Kenteken toevoegen";
     el("t-opslaan").textContent = "Toevoegen";
@@ -289,7 +279,6 @@
     el("t-van").value = t.van;
     el("t-tot").value = t.tot;
     el("t-opmerking").value = t.opmerking;
-    nachtHint();
     toegangFouten();
     el("toegang-melding").innerHTML = "";
     el("toegang-titel").textContent = `${t.naam} wijzigen`;
@@ -547,14 +536,14 @@
       </tr>`).join("");
     return `
       <h3 class="tabel-kop">Live van de camera</h3>
-      <p class="hint" style="margin:0 0 .8rem">Alles wat de camera de afgelopen 3 uur zag, ook auto's die niet naar binnen mochten.
+      <p class="hint" style="margin:0 0 .8rem">De afgelopen 3 uur.
         Dit wordt niet opgeslagen.</p>
       ${meldingen ? `<table class="data-tabel"><thead><tr><th>Tijd</th><th>Slagboom</th><th>Kenteken</th><th>Gast</th><th>Waarom</th></tr></thead><tbody>${meldingen}</tbody></table>`
                   : `<p class="leeg">${camera.aan ? "Wachten op een auto…" : "De camera staat uit."}</p>`}
-      <h3 class="tabel-kop" style="margin-top:2.2rem">In- en uitgereden vandaag <span class="hint">(camerareg)</span></h3>
+      <h3 class="tabel-kop" style="margin-top:2.2rem">In- en uitgereden vandaag <span class="hint"></span></h3>
       ${regels ? `<table class="data-tabel"><thead><tr><th>Tijd</th><th>Kenteken</th><th>Gast</th><th>Gebeurtenis</th></tr></thead><tbody>${regels}</tbody></table>`
                : `<p class="leeg">Vandaag is de slagboom nog niet opengegaan.</p>`}
-      <p class="hint" style="margin-top:1.2rem">Uitrijden wordt alleen vastgelegd als de camera bij de uitrit aanstaat (camera-uitrit.bat).
+      <p class="hint" style="margin-top:1.2rem">
         Kentekens worden binnen 24 uur na de vertrekdag verwijderd (AVG).</p>`;
   }
 
@@ -624,16 +613,16 @@
       ${vertrekRegels ? `<table class="data-tabel"><thead><tr><th>Gast</th><th>Kenteken</th><th>Laatst binnen</th><th>Uitgereden</th><th>Status</th></tr></thead><tbody>${vertrekRegels}</tbody></table>`
                       : `<p class="leeg">Niemand hoeft ${dagTekst} te vertrekken.</p>`}
 
-      <h3 class="tabel-kop" style="margin-top:2.2rem">Uitgereden ${dagTekst} <span class="hint">(camera bij de uitrit)</span></h3>
+      <h3 class="tabel-kop" style="margin-top:2.2rem">Uitgereden ${dagTekst} <span class="hint"></span></h3>
       ${uitRegels ? `<table class="data-tabel"><thead><tr><th>Tijd</th><th>Kenteken</th><th>Gast</th><th>Vertrekdatum</th><th>Soort</th></tr></thead><tbody>${uitRegels}</tbody></table>`
                   : `<p class="leeg">${isVandaag ? "Vandaag is er nog niemand uitgereden." : "Op deze dag is er niemand uitgereden."}</p>`}
 
-      <h3 class="tabel-kop" style="margin-top:2.2rem">Nu op het erf <span class="hint">(binnen via de ingang, nog niet uitgereden)</span></h3>
+      <h3 class="tabel-kop" style="margin-top:2.2rem">Nu op het erf <span class="hint"></span></h3>
       ${terreinRegels ? `<table class="data-tabel"><thead><tr><th>Gast</th><th>Kenteken</th><th>Vertrekt</th><th>Binnengekomen</th></tr></thead><tbody>${terreinRegels}</tbody></table>`
                       : `<p class="leeg">Er staat geen auto van een gast op het terrein.</p>`}
 
-      <p class="hint" style="margin-top:1.2rem">Uitrijden wordt vastgelegd door de camera bij de uitrit (start <code>camera-uitrit.bat</code>).
-        Die slagboom gaat altijd open; alleen kentekens van gasten worden bewaard.</p>`;
+      <p class="hint" style="margin-top:1.2rem">
+        </p>`;
   }
 
   function dagenTekst(dagen) {
@@ -660,8 +649,7 @@
     return `
       <h3 class="tabel-kop" style="margin-top:2rem">Op de lijst <span class="hint">(${toegang.length} kenteken${toegang.length === 1 ? "" : "s"}, ${nu} mag er nu in)</span></h3>
       <table class="data-tabel"><thead><tr><th>Naam</th><th>Kenteken</th><th>Dagen</th><th>Tijden</th><th>Nu</th><th>Laatst gezien</th><th></th></tr></thead><tbody>${regels}</tbody></table>
-      <p class="hint" style="margin-top:1.2rem">Buiten deze tijden gaat de slagboom niet vanzelf open; dan krijgt de bestuurder de intercom.
-        Bij de uitrit gaat de slagboom altijd open.</p>`;
+      <p class="hint" style="margin-top:1.2rem"></p>`;
   }
 
   function renderTabel() {
