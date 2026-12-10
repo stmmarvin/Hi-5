@@ -109,7 +109,7 @@ def herkenner(monkeypatch):
     h = camera.Herkenner(lambda f: None, "camera 0", 3, None, False)
     h.besluiten = []
 
-    def beslis(lezing, dag, loggen):
+    def beslis(lezing, dag, loggen, uitrit=False):
         h.besluiten.append(lezing.ocr_tekst)
         return Besluit(Resultaat.OPEN, "ok")
 
@@ -224,3 +224,12 @@ def test_docker_gateway():
     kop = "Iface\tDestination\tGateway\tFlags\n"
     assert gateway(kop + "eth0\t00000000\t010012AC\t0003\n") == "172.18.0.1"
     assert gateway(kop + "eth0\t000012AC\t00000000\t0001\n") is None
+
+
+def test_uitrit_gaat_altijd_open_ook_als_niet_herkend(monkeypatch):
+    meldingen = []
+    monkeypatch.setattr(camera.live, "meld", lambda bericht, **k: meldingen.append(bericht))
+    h = camera.Herkenner(lambda f: None, "camera 1", 3, None, False, uitrit=True)
+    h._intercom("kenteken niet herkend")
+    assert meldingen[-1]["resultaat"] == "OPEN" and meldingen[-1]["richting"] == "uit"
+    assert h.resultaat[0].startswith("UITRIT OPEN")

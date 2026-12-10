@@ -6,6 +6,7 @@ niet bij de webcam). De database mag wel in Docker draaien.
     python -m kenteken.camera --lijst            welke camera's zijn er?
     python -m kenteken.camera --camera 0         camera 0 gebruiken
     python -m kenteken.camera --camera rtsp://gebruiker:wachtwoord@192.168.1.20/stream
+    python -m kenteken.camera --richting uit     camera bij de uitrit (slagboom gaat altijd open)
 
 Beeld en AI lopen los van elkaar: het beeld blijft soepel, ook op een trage
 computer. De AI neemt steeds het nieuwste beeld.
@@ -26,9 +27,9 @@ from kenteken import videobron  # vóór cv2: zet de camera-instellingen
 
 import cv2  # noqa: E402
 
-from kenteken import config, live
+from kenteken import config, live, toegang
 from kenteken.ai_proces import AiProces
-from kenteken.beslissing import Besluit, Resultaat, beslis
+from kenteken.beslissing import Besluit, Resultaat, beslis, beslis_toegang, beslis_uitrit
 from kenteken.database import log_camerareg, verbinding, zoek_reserveringen
 from kenteken.pipeline import Lezing
 from kenteken.stemmen import Stemmer
@@ -68,21 +69,36 @@ def _teken_lezing(frame, lezing: Lezing) -> None:
     cv2.putText(frame, label, (x1, max(80, y1 - 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.8, GEEL, 2, cv2.LINE_AA)
 
 
-def _beslis_en_log(lezing: Lezing, vandaag: date, loggen: bool) -> Besluit:
+def _beslis_en_log(lezing: Lezing, vandaag: date, loggen: bool, uitrit: bool = False) -> Besluit:
+    """Ingang: gast met reservering of kenteken op de toegangslijst (medewerkers) -> open.
+    Uitrit: altijd open; bij een gast wordt het vertrek ('B') vastgelegd."""
+    regels = beslis_uitrit if uitrit else beslis
+    gebeurtenis = config.GEBEURTENIS_VERTREK if uitrit else config.GEBEURTENIS_AANKOMST
+    moment = datetime.combine(vandaag, datetime.now().time())
     with verbinding() as conn:
         reserveringen = zoek_reserveringen(conn, lezing.kandidaten)
-        besluit = beslis(lezing.kandidaten, reserveringen, lezing.betrouwbaarheid, vandaag, config.MIN_BETROUWBAARHEID)
+        besluit = regels(lezing.kandidaten, reserveringen, lezing.betrouwbaarheid, vandaag, config.MIN_BETROUWBAARHEID)
+        if besluit.reservering is None:
+            vast = beslis_toegang(lezing.kandidaten, toegang.zoek(conn, lezing.kandidaten),
+                                  lezing.betrouwbaarheid, moment, config.MIN_BETROUWBAARHEID, uitrit)
+            if vast and (uitrit or besluit.resultaat is not Resultaat.OPEN):
+                besluit = vast
         if loggen:
-            log_camerareg(conn, besluit, datetime.now())
+            log_camerareg(conn, besluit, datetime.now(), gebeurtenis)
+            if besluit.toegang and besluit.resultaat is Resultaat.OPEN:
+                toegang.gezien(conn, besluit.toegang.id, datetime.now())
     return besluit
 
 
 class Herkenner:
     """Verwerkt beelden tot een besluit. Los van het tonen, zodat het beeld soepel blijft."""
 
-    def __init__(self, lees, bron_naam: str, stemmen: int, dag: date | None, loggen: bool):
+    def __init__(self, lees, bron_naam: str, stemmen: int, dag: date | None, loggen: bool,
+                 uitrit: bool = False):
         self.lees = lees  # functie: beeld -> Lezing
         self.bron_naam = bron_naam
+        self.uitrit = uitrit
+        self.richting = "uit" if uitrit else "in"
         self.dag = dag
         self.loggen = loggen
         self.stemmer = Stemmer(nodig=stemmen)
@@ -114,9 +130,16 @@ class Herkenner:
         self.resultaat = (tekst, kleur, time.monotonic() + TOON_RESULTAAT_S)
 
     def _intercom(self, reden: str) -> None:
-        self._toon(f"INTERCOM - {reden}", ROOD)
-        print(f"[{datetime.now():%H:%M:%S}] {reden} -> INTERCOM", flush=True)
-        live.meld({"soort": "besluit", "bron": self.bron_naam, "resultaat": "INTERCOM", "reden": reden})
+        if self.uitrit:  # bij de uitrit wordt niemand opgesloten
+            self._toon(f"UITRIT OPEN - {reden}", GROEN)
+            print(f"[{datetime.now():%H:%M:%S}] {reden} -> OPEN (uitrit)", flush=True)
+            live.meld({"soort": "besluit", "bron": self.bron_naam, "richting": "uit",
+                       "resultaat": "OPEN", "reden": reden})
+        else:
+            self._toon(f"INTERCOM - {reden}", ROOD)
+            print(f"[{datetime.now():%H:%M:%S}] {reden} -> INTERCOM", flush=True)
+            live.meld({"soort": "besluit", "bron": self.bron_naam, "richting": "in",
+                       "resultaat": "INTERCOM", "reden": reden})
         self._klaar()
 
     def verwerk(self, frame, tijd: float) -> None:
@@ -147,7 +170,7 @@ class Herkenner:
 
     def _besluit(self, lezing: Lezing, akkoord: tuple, tijd: float) -> None:
         try:
-            besluit = _beslis_en_log(lezing, self.dag or date.today(), self.loggen)
+            besluit = _beslis_en_log(lezing, self.dag or date.today(), self.loggen, self.uitrit)
         except Exception as e:  # noqa: BLE001 - bij twijfel blijft de slagboom dicht
             print(f"Databasefout: {e}", file=sys.stderr)
             self._intercom("database niet bereikbaar")
@@ -155,8 +178,11 @@ class Herkenner:
         verstreken = time.monotonic() - (self.eerste_detectie or tijd)
         self._recent[akkoord] = tijd
         kenteken = f"{akkoord[0]} ({akkoord[1]})"
-        if besluit.resultaat is Resultaat.OPEN:
-            self._toon(f"SLAGBOOM OPEN - {kenteken}", GROEN)
+        if self.uitrit:
+            self._toon(f"UITRIT OPEN - {kenteken}: {besluit.naam or besluit.reden}", GROEN)
+        elif besluit.resultaat is Resultaat.OPEN:
+            wie = f": {besluit.naam} ({besluit.reden})" if besluit.toegang else ""
+            self._toon(f"SLAGBOOM OPEN - {kenteken}{wie}", GROEN)
         else:
             self._toon(f"INTERCOM - {kenteken}: {besluit.reden}", ROOD)
         print(f"[{datetime.now():%H:%M:%S}] {kenteken} -> {besluit.resultaat.value} "
@@ -165,11 +191,11 @@ class Herkenner:
             print(f"  Let op: langer dan {config.MAX_VERWERKINGSTIJD_S:.0f} s. Deze computer is traag; "
                   "sluit andere programma's.", flush=True)
         live.meld({
-            "soort": "besluit", "bron": self.bron_naam,
+            "soort": "besluit", "bron": self.bron_naam, "richting": self.richting,
             "resultaat": besluit.resultaat.value, "reden": besluit.reden,
             "kenteken": akkoord[0], "land": akkoord[1],
-            "naam": besluit.reservering.naam
-            if besluit.resultaat is Resultaat.OPEN and besluit.reservering else "",
+            "naam": besluit.naam
+            if besluit.toegang or self.uitrit or besluit.resultaat is Resultaat.OPEN else "",
         })
         self._klaar()
 
@@ -265,9 +291,12 @@ def _toon_beeld(bron, herkenner: Herkenner, hartslag) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Live kentekenherkenning met een camera.")
-    p.add_argument("--camera", default=config.CAMERA,
-                   help="cameranummer (0, 1, 2 ...) of adres (rtsp://...). Standaard: CAMERA uit .env")
+    p.add_argument("--camera", default=None,
+                   help=f"cameranummer (0, 1, 2 ...) of adres (rtsp://...). Standaard uit .env: "
+                        f"CAMERA={config.CAMERA} (ingang), CAMERA_UITRIT={config.CAMERA_UITRIT} (uitrit)")
     p.add_argument("--lijst", action="store_true", help="toon welke camera's er zijn")
+    p.add_argument("--richting", choices=["in", "uit"], default=config.CAMERA_RICHTING,
+                   help="in = ingang (standaard), uit = uitrit: slagboom gaat altijd open en vertrek wordt vastgelegd")
     p.add_argument("--stemmen", type=int, default=3, help="hoe vaak dezelfde lezing nodig is (standaard 3)")
     p.add_argument("--datum", type=date.fromisoformat, default=None, help="simuleer een andere datum")
     p.add_argument("--niet-loggen", action="store_true", help="niet opslaan in camerareg")
@@ -275,7 +304,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.lijst:
         return _toon_lijst()
 
-    camera = args.camera.strip()
+    uitrit = args.richting == "uit"
+    if args.camera is None:
+        args.camera = config.CAMERA_UITRIT if uitrit else config.CAMERA
+    camera = str(args.camera).strip()
     print("Camera openen...", flush=True)
     bron, meting = videobron.Videobron.van(camera)
     if bron is None:
@@ -291,15 +323,16 @@ def main(argv: list[str] | None = None) -> int:
 
     # Geen camera-adres meesturen: bij een IP-camera staat daar het wachtwoord in.
     naam = f"camera {camera}" if camera.isdigit() else "IP-camera"
-    hartslag = live.Hartslag(naam)
+    hartslag = live.Hartslag(naam, args.richting)
     ai = AiProces()
-    herkenner = Herkenner(ai.lees, naam, args.stemmen, args.datum, not args.niet_loggen)
+    herkenner = Herkenner(ai.lees, naam, args.stemmen, args.datum, not args.niet_loggen, uitrit)
     stop = threading.Event()
     werker = threading.Thread(target=herkenner.lus, args=(bron, stop), daemon=True)
     try:
         print("Modellen laden (eerste keer kan even duren)...", flush=True)
         ai.wacht_tot_klaar()
-        print("Camera draait. Houd een kenteken voor de camera. Stoppen: Q in het camerabeeld.", flush=True)
+        print(f"Camera bij de {'uitrit' if uitrit else 'ingang'} draait. Houd een kenteken voor de camera. "
+              "Stoppen: Q in het camerabeeld.", flush=True)
         werker.start()
         _toon_beeld(bron, herkenner, hartslag)
     except KeyboardInterrupt:
@@ -314,7 +347,7 @@ def main(argv: list[str] | None = None) -> int:
         ai.sluit()
         bron.sluit()
         cv2.destroyAllWindows()
-        live.meld({"soort": "uit"}, wacht=True)
+        live.meld({"soort": "uit", "richting": args.richting}, wacht=True)
     return 0
 
 

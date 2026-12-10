@@ -4,15 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Boerencamping De Groene Weide · bij Boer Bert</title>
-  <meta name="description" content="Boerencamping De Groene Weide van Boer Bert: 60 plekken voor tent, caravan en camper en 8 safaritenten. Open van 1 april t/m 31 oktober. Bekijk wat er vrij is en reserveer direct online.">
+  <meta name="description" content="Boerencamping De Groene Weide van Boer Bert: 60 plekken voor tent, caravan en camper en 8 safaritenten. Het hele jaar open. Bekijk wat er vrij is en reserveer direct online.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..600&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bitter:ital,wght@0,300..700;1,300..700&family=DM+Mono:wght@400;500&family=Nunito+Sans:ital,opsz,wght@0,6..12,400..800;1,6..12,400..800&display=swap" rel="stylesheet">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
+  <script>try{document.documentElement.dataset.thema=localStorage.getItem("groeneweide_thema")||(matchMedia("(prefers-color-scheme: dark)").matches?"donker":"licht")}catch(e){}</script>
 </head>
 <body>
 <main>
-  
+
   <section class="hero">
     <div class="container hero-grid">
       <div>
@@ -36,7 +38,6 @@
     </div>
   </section>
 
-  <div class="band" aria-hidden="true"><div class="band-inhoud" id="band"></div></div>
 
   <section id="over">
     <div class="container">
@@ -49,7 +50,7 @@
         <div><strong>60</strong><span>kampeerplekken</span></div>
         <div><strong>5<small style="font-size:.5em">ha</small></strong><span>weide en erf</span></div>
         <div><strong>4<small style="font-size:.5em">km</small></strong><span>tot het dorp</span></div>
-        <div><strong>9</strong><span>maanden open, december t/m oktober</span></div>
+        <div><strong>365</strong><span>dagen per jaar open</span></div>
       </div>
 
       <div class="bert reveal">
@@ -87,7 +88,15 @@
           <p>Klik op een veld om daar een plek te reserveren. Het getal geeft aan hoeveel plekken er vrij zijn op je eerste mogelijke aankomstdag.</p>
         </div>
       </div>
-      <div class="erfkaart reveal" id="erfkaart"></div>
+      <div class="erfkaart reveal"><div class="erfkaart-scroll" id="erfkaart"></div></div>
+      <p class="erfkaart-hint">Schuif de kaart opzij om alles te zien.</p>
+      <div class="erfkaart-legenda" aria-hidden="true">
+        <span><i style="background:rgba(251,248,241,.55);border-style:dashed"></i> Kampeerplek</span>
+        <span><i style="background:#b98a6e"></i> Gebouw</span>
+        <span><i style="background:#bcd3d6"></i> Water</span>
+        <span><i style="background:#ebe1c8"></i> Pad</span>
+        <span><i style="background:#3b403c"></i> Weg</span>
+      </div>
     </div>
   </section>
 
@@ -129,10 +138,6 @@
     if (hzV.value <= hzA.value) hzV.value = plusDagen(hzA.value, 1);
   });
 
-  const woorden = ["buitenzwembad", "speelweide", "verse broodjes", "winkeltje met streekproducten", "kantine in de oude melkstal", "animatie", "rust en ruimte"];
-  const band = woorden.map(w => `<span>${w}</span><span>✺</span>`).join("");
-  document.getElementById("band").innerHTML = band + band;
-
   const pil = id => `<span class="pil" style="background-image:url('${fotoUrl(id)}')"></span>`;
   document.getElementById("statement").innerHTML =
     `Vijf hectare weide ${pil(FOTO.weiland)} en erf, vier kilometer buiten het dorp. Waar vroeger de koeien ${pil(FOTO.koeien)} graasden, zet jij nu je <em>tent</em> neer. En ’s avonds fiets je langs de molens ${pil(FOTO.molen)} terug.`;
@@ -162,27 +167,106 @@
   ];
 
   const dag = eersteBoekbareDatum();
-  const vrij = Object.fromEntries(beschikbaarheid(dag, plusDagen(dag, 1)).map(v => [v.id, v]));
-  const veld = (id, gebied) => {
-    const v = vrij[id];
-    return `<a class="erf-tegel erf-veld" style="grid-area:${gebied}" href="reserveren.html?verblijf=${id}">
-      <span class="mono">${v.veld}</span>
-      <strong>${v.naam}</strong>
-      <span class="badge ${v.vrij ? "badge-vrij" : "badge-bezet"}">${v.vrij} van ${v.aantal} vrij</span>
+  const plekken = (x, y, kol, rij, b, h, gx, gy) => {
+    let s = "";
+    for (let r = 0; r < rij; r++) for (let k = 0; k < kol; k++)
+      s += `<rect class="k-plek" x="${x + k * (b + gx)}" y="${y + r * (h + gy)}" width="${b}" height="${h}" rx="4"/>`;
+    return s;
+  };
+  const tentje = (x, y) =>
+    `<path d="M${x} ${y + 26} L${x + 15} ${y} L${x + 30} ${y + 26} Z" fill="#efe6d0" stroke="#7f6a4f" stroke-width="1.3"/>
+     <path d="M${x + 15} ${y} V${y + 26}" stroke="#7f6a4f" stroke-width="1"/>`;
+  const boom = (x, y, r = 14) =>
+    `<circle cx="${x + 2}" cy="${y + 3}" r="${r}" fill="rgba(19,32,26,.12)"/>
+     <circle cx="${x}" cy="${y}" r="${r}" fill="#8fa274"/><circle cx="${x - r / 3}" cy="${y - r / 3}" r="${r / 2.2}" fill="#a3b488"/>`;
+  const dak = (x, y, b, h) =>
+    `<rect x="${x}" y="${y}" width="${b}" height="${h}" rx="4" fill="#b98a6e" stroke="#7d5a45" stroke-width="1.3"/>
+     <path d="M${x} ${y + h / 2} H${x + b}" stroke="#9a6f56" stroke-width="2"/>`;
+  const gebouwTekst = (x, y, naam, sub) =>
+    `<text class="k-klein" x="${x}" y="${y}">${naam}</text><text class="k-sub" x="${x}" y="${y + 17}">${sub}</text>`;
+  const veld = (v, x, y, b, h, inhoud) => {
+    const tekst = v.vrij === undefined ? `${v.aantal} plekken` : `${v.vrij} van ${v.aantal} vrij`;
+    const breedte = tekst.length * 8 + 22;
+    const href = `reserveren.html?verblijf=${v.id}&aankomst=${dag}&vertrek=${plusDagen(dag, 1)}`;
+    return `<a class="k-veld" href="${href}" aria-label="${v.naam} op het ${v.veld.toLowerCase()}: ${tekst}. Reserveer.">
+      <rect class="k-vlak" x="${x}" y="${y}" width="${b}" height="${h}" rx="14"/>
+      ${inhoud}
+      <text class="k-label" x="${x + 18}" y="${y + 28}">${v.veld}</text>
+      <text class="k-naam" x="${x + 18}" y="${y + 56}">${v.naam}</text>
+      <g class="k-badge ${v.vrij === 0 ? "vol" : ""}" transform="translate(${x + 18} ${y + h - 40})">
+        <rect width="${breedte}" height="24" rx="12"/><text x="${breedte / 2}" y="16" text-anchor="middle">${tekst}</text>
+      </g>
+      <text class="k-pijl" x="${x + b - 18}" y="${y + h - 23}" text-anchor="end">Reserveer →</text>
     </a>`;
   };
-  const gebouw = (naam, tekst, gebied, extra = "erf-gebouw") =>
-    `<div class="erf-tegel ${extra}" style="grid-area:${gebied}"><strong>${naam}</strong><span class="mono">${tekst}</span></div>`;
-  document.getElementById("erfkaart").innerHTML =
-    veld("tent", "kamp") + veld("camper", "camper") + veld("safari", "achter") +
-    gebouw("Woonhuis + receptie", "Hier check je in", "huis") +
-    gebouw("Oude melkstal", "Nu de kantine", "stal") +
-    gebouw("Sanitairgebouw", "12 douches · 14 toiletten · wasruimte", "sanitair") +
-    gebouw("Zwembad", "Buitenzwembad", "zwembad", "erf-gebouw erf-water") +
-    gebouw("Parkeerplaats", "Je auto staat hier", "parkeer", "erf-parkeer") +
-    gebouw("Speelweide", "Speeltoestellen en ruimte om te rennen", "speel", "erf-speel") +
-    gebouw("Ingang / hek", "Kenteken geef je op bij het reserveren", "hek", "erf-hek") +
-    `<div class="erf-weg" style="grid-area:weg"><span class="mono">Provinciale weg</span></div>`;
+
+  function tekenErfkaart(types) {
+    const t = Object.fromEntries(types.map(v => [v.id, v]));
+    const safariTenten = [0, 1, 2, 3, 4, 5, 6, 7].map(i => tentje(808 + (i % 4) * 38, 72 + Math.floor(i / 4) * 40)).join("");
+    document.getElementById("erfkaart").innerHTML = `
+    <svg viewBox="0 0 1000 640" role="group" aria-label="Plattegrond van de camping">
+      <rect width="1000" height="640" fill="#c4cfa6"/>
+
+      <!-- bomen langs de rand -->
+      ${[[14, 60], [14, 150], [14, 250], [986, 60], [986, 230], [986, 330], [215, 425], [222, 468], [840, 300]].map(([x, y]) => boom(x, y, 11)).join("")}
+
+      <!-- erfpad en paden naar de velden -->
+      <path d="M145 560 V372 H975" fill="none" stroke="#ebe1c8" stroke-width="24" stroke-linejoin="round"/>
+      <path d="M643 372 V40" stroke="#ebe1c8" stroke-width="14"/>
+
+      <!-- velden -->
+      ${veld(t.tent, 30, 30, 395, 316, plekken(48, 110, 10, 4, 30, 32, 6, 6))}
+      ${veld(t.camper, 445, 30, 186, 316, plekken(463, 110, 4, 3, 34, 44, 7, 9))}
+      ${veld(t.safari, 656, 30, 316, 178, safariTenten)}
+
+      <!-- speelweide -->
+      <rect x="656" y="222" width="316" height="124" rx="14" fill="#cfd9b1" stroke="#7f9064" stroke-width="1.5"/>
+      <text class="k-label" x="674" y="250">Speelweide</text>
+      <text class="k-sub" x="674" y="268">Speeltoestellen en ruimte om te rennen</text>
+      <g stroke="#6b5a45" stroke-width="2.2" fill="none">
+        <path d="M884 330 L900 286 L916 330 M948 330 L932 286 L916 330 M900 286 H932"/>
+        <path d="M908 286 V312 M924 286 V312"/>
+      </g>
+      <circle cx="728" cy="312" r="20" fill="#e6d9b5" stroke="#b8a678"/>
+      ${boom(800, 312, 15)}
+
+      <!-- parkeerplaats -->
+      <rect x="22" y="396" width="98" height="150" rx="8" fill="#d8d3c4" stroke="#9c978a"/>
+      <g stroke="#f4eee2" stroke-width="2">${[426, 456, 486, 516].map(y => `<path d="M30 ${y} H112"/>`).join("")}</g>
+      <text class="k-label" x="71" y="415" text-anchor="middle">Parkeren</text>
+
+      <!-- gebouwen -->
+      ${dak(250, 400, 120, 74)}${gebouwTekst(250, 497, "Woonhuis", "Receptie · inchecken")}
+      ${dak(392, 400, 176, 74)}${gebouwTekst(392, 497, "Oude melkstal", "Nu de kantine")}
+      ${dak(590, 400, 104, 74)}${gebouwTekst(590, 497, "Sanitair", "Douches · wc · was")}
+      <rect x="716" y="400" width="130" height="74" rx="12" fill="#bcd3d6" stroke="#7f9ea3" stroke-width="1.5"/>
+      <rect x="728" y="411" width="106" height="52" rx="7" fill="#d3e3e5"/>
+      ${gebouwTekst(716, 497, "Zwembad", "Buitenzwembad")}
+      ${dak(868, 400, 104, 74)}${gebouwTekst(868, 497, "Winkeltje", "Streekproducten")}
+
+      <!-- ingang met slagboom en camera -->
+      <rect x="128" y="528" width="34" height="5" fill="#f4eee2"/>
+      <g>${[0, 1, 2, 3].map(i => `<rect x="${128 + i * 9}" y="528" width="4.5" height="5" fill="#b9775a"/>`).join("")}</g>
+      <circle cx="164" cy="530.5" r="4.5" fill="#3b403c"/>
+      <path d="M176 541 V516" stroke="#3b403c" stroke-width="2.5"/>
+      <rect x="171" y="508" width="14" height="9" rx="2" fill="#3b403c"/><circle cx="173" cy="512.5" r="2" fill="#bcd3d6"/>
+      <text class="k-klein" x="192" y="528">Ingang</text>
+      <text class="k-sub" x="192" y="545">Slagboom met camera</text>
+
+      <!-- provinciale weg -->
+      <rect x="0" y="560" width="1000" height="80" fill="#3b403c"/>
+      <path d="M0 600 H1000" stroke="#f4eee2" stroke-width="2" stroke-dasharray="22 18" opacity=".7"/>
+      <rect x="410" y="588" width="180" height="24" fill="#3b403c"/>
+      <text class="k-weg" x="500" y="605" text-anchor="middle">PROVINCIALE WEG</text>
+
+      <!-- noordpijl -->
+      <g transform="translate(958 590)"><path d="M0 -16 L6 4 L0 0 L-6 4 Z" fill="#f4eee2"/><text x="0" y="20" text-anchor="middle" class="k-weg" style="letter-spacing:0">N</text></g>
+    </svg>`;
+  }
+  tekenErfkaart(VERBLIJVEN);
+  haalBeschikbaarheid(dag, plusDagen(dag, 1))
+    .then(b => tekenErfkaart(b.types))
+    .catch(() => {});
   document.getElementById("veldgids").innerHTML = doen.map(([titel, tekst, pad], i) => `
     <div>
       <span class="mono">${String(i + 1).padStart(2, "0")} / 08</span>

@@ -11,11 +11,8 @@ import numpy as np
 
 from kenteken.landcode import BEKENDE_LANDCODES
 
-# Niet bij elke start online controleren waar de modellen staan (werkt ook offline).
 os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
 
-# Leesmodel: ± 250 ms per kenteken op CPU. Gemeten beter dan het lichtere
-# 'en_PP-OCRv5_mobile_rec' (± 100 ms) en sneller dan 'PP-OCRv5_server_rec' (± 900 ms).
 _LEESMODEL = "PP-OCRv6_medium_rec"
 
 # Gemeten: 4 threads is snel en stabiel; meer (Paddle neemt standaard 10) is vaak trager.
@@ -36,19 +33,17 @@ class _Regel:
 def _ocr():
     
     from paddleocr import PaddleOCR
-    try:  # PaddleOCR 3.x
+    try:
         return PaddleOCR(
-            # Lichte modellen: veel sneller op een gewone processor.
             text_detection_model_name="PP-OCRv5_mobile_det",
             text_recognition_model_name=_LEESMODEL,
             use_doc_orientation_classify=False,
             use_doc_unwarping=False,
             use_textline_orientation=False,
-            # oneDNN geeft in Paddle 3.x op CPU een NotImplementedError (o.a. Windows).
             enable_mkldnn=False,
             cpu_threads=_THREADS,
         )
-    except (TypeError, ValueError):  # PaddleOCR 2.x
+    except (TypeError, ValueError):
         return PaddleOCR(lang="en", use_angle_cls=False, show_log=False)
 
 
@@ -57,7 +52,7 @@ def _lezer():
     """Alleen het leesmodel (geen tekst zoeken): YOLO heeft het kenteken al gevonden."""
     try:
         from paddleocr import TextRecognition
-    except ImportError:  # PaddleOCR 2.x
+    except ImportError:
         return None
     return TextRecognition(model_name=_LEESMODEL, enable_mkldnn=False, cpu_threads=_THREADS)
 
@@ -102,14 +97,14 @@ def _regel(tekst, score, poly, index) -> _Regel:
 def _lees_regels(img: np.ndarray) -> list[_Regel]:
     ocr = _ocr()
     regels: list[_Regel] = []
-    if hasattr(ocr, "predict"):  # 3.x
+    if hasattr(ocr, "predict"):
         for res in ocr.predict(img):
             teksten, scores = res["rec_texts"], res["rec_scores"]
             polys = res.get("rec_polys")
             if polys is None or len(polys) != len(teksten):
                 polys = [None] * len(teksten)
             regels += [_regel(t, s, p, i) for i, (t, s, p) in enumerate(zip(teksten, scores, polys))]
-    else:  # 2.x
+    else:
         for i, (box, (tekst, score)) in enumerate((ocr.ocr(img, cls=False) or [[]])[0] or []):
             regels.append(_regel(tekst, score, box, i))
     return [r for r in regels if r.tekst.strip()]
@@ -139,7 +134,6 @@ def lees_landcode(band: np.ndarray | None) -> str | None:
     """Landcode van de blauwe EU-strook (B, D, F, NL ...) of None."""
     if band is None or band.size == 0 or band.shape[1] < 4:
         return None
-    # De letters staan onderin de strook; vergroten helpt bij kleine stroken.
     onder = band[band.shape[0] // 2:, :]
     for deel in (onder, band):
         schaal = max(1.0, 48 / max(1, deel.shape[0]))
