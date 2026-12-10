@@ -59,6 +59,7 @@
             <button class="tab" data-tab="kentekens" role="tab">Kentekens</button>
             <button class="tab" data-tab="uitrijden" role="tab">Uitrijden</button>
             <button class="tab" data-tab="slagboom" role="tab">Slagboom</button>
+            <button class="tab" data-tab="toegang" role="tab">Medewerkers</button>
           </div>
           <label class="uitrij-dag" id="uitrij-dag" hidden><span class="mono">Dag</span><input type="date" id="uitrij-datum"></label>
           <input type="search" class="zoekbalk" id="zoek" placeholder="Zoek op naam, e-mail, kenteken of boekingsnummer">
@@ -70,6 +71,65 @@
             <option value="verleden">Verleden</option>
           </select>
         </div>
+        <form class="toegang-form" id="toegang-form" hidden novalidate>
+          <div class="toegang-kop">
+            <h3 class="tabel-kop" id="toegang-titel">Kenteken toevoegen</h3>
+            <p class="hint">Deze kentekens mogen op de gekozen dagen en tijden zonder reservering naar binnen.</p>
+          </div>
+          <div class="form-rij">
+            <div class="veld">
+              <label for="t-naam">Naam *</label>
+              <input type="text" id="t-naam" maxlength="100" autocomplete="off" placeholder="Bijv. Henk (onderhoud)">
+              <div class="foutmelding"></div>
+            </div>
+            <div class="veld">
+              <label for="t-soort">Soort</label>
+              <select id="t-soort">
+                <option value="medewerker">Medewerker</option>
+                <option value="leverancier">Leverancier</option>
+                <option value="overig">Overig</option>
+              </select>
+              <div class="foutmelding"></div>
+            </div>
+            <div class="veld">
+              <label for="t-kenteken">Kenteken *</label>
+              <div class="plaat" data-land="NL"><label class="eu" title="Land van het kenteken"><span class="sr-only">Land van het kenteken</span><select id="t-landcode"></select></label><input type="text" id="t-kenteken" placeholder="AB-123-C" maxlength="12" autocomplete="off"></div>
+              <div class="foutmelding"></div>
+            </div>
+          </div>
+          <div class="form-rij">
+            <div class="veld" id="t-dagen-veld">
+              <span class="veld-label">Dagen *</span>
+              <div class="dagkiezer" id="t-dagen"></div>
+              <div class="snelkeuze">
+                <button type="button" data-dagen="12345">Werkdagen</button>
+                <button type="button" data-dagen="67">Weekend</button>
+                <button type="button" data-dagen="1234567">Elke dag</button>
+              </div>
+              <div class="foutmelding"></div>
+            </div>
+            <div class="veld">
+              <label for="t-van">Van *</label>
+              <input type="time" id="t-van" value="07:00">
+              <div class="foutmelding"></div>
+            </div>
+            <div class="veld">
+              <label for="t-tot">Tot *</label>
+              <input type="time" id="t-tot" value="18:00">
+              <div class="foutmelding"></div>
+            </div>
+          </div>
+          <div class="veld">
+            <label for="t-opmerking">Opmerking (optioneel)</label>
+            <input type="text" id="t-opmerking" maxlength="200" autocomplete="off" placeholder="Bijv. alleen tijdens het hooiseizoen">
+          </div>
+          <div class="toegang-knoppen">
+            <button type="submit" class="btn btn-lime btn-klein" id="t-opslaan">Toevoegen</button>
+            <button type="button" class="btn btn-rand btn-klein" id="t-annuleer" hidden>Annuleren</button>
+            <span class="hint" id="t-nacht" hidden>Eindtijd ligt voor de begintijd: geldt tot de volgende ochtend.</span>
+          </div>
+          <div id="toegang-melding"></div>
+        </form>
         <div class="tabel-wrap" id="tabel"></div>
       </div>
     </div>
@@ -88,6 +148,10 @@
   let data = { vandaag: vandaagISO(), reserveringen: [] };
   let slagboom = { passages: [], camera: { aan: false, meldingen: [], cameras: {} } };
   let uitrijden = null;
+  let toegang = null;
+  let bewerkId = null;
+  const DAGEN = [["1", "ma"], ["2", "di"], ["3", "wo"], ["4", "do"], ["5", "vr"], ["6", "za"], ["7", "zo"]];
+  const SOORT_NAAM = { medewerker: "Medewerker", leverancier: "Leverancier", overig: "Overig" };
   let timers = [];
   let laatsteMelding = null;
 
@@ -107,6 +171,7 @@
       haalSlagboom();
       timers.push(setInterval(haalSlagboom, VERVERS_SLAGBOOM_MS));
       timers.push(setInterval(() => { if (actieveTab === "uitrijden") haalUitrijden(); }, VERVERS_RESERVERINGEN_MS));
+      timers.push(setInterval(() => { if (actieveTab === "toegang") haalToegang(); }, VERVERS_RESERVERINGEN_MS));
       timers.push(setInterval(haalReserveringen, VERVERS_RESERVERINGEN_MS));
     } else {
       el("gebruiker").focus();
@@ -156,6 +221,122 @@
     } catch (fout) { toonServerFout(fout); }
   }
 
+  async function haalToegang() {
+    try {
+      toegang = (await api("/api/beheer/toegang", { token: token() })).toegang;
+      toonServerFout(null);
+      if (actieveTab === "toegang") renderTabel();
+    } catch (fout) { toonServerFout(fout); }
+  }
+
+  el("t-landcode").innerHTML = KENTEKEN_LANDEN
+    .map(([code, naam]) => `<option value="${code}" title="${naam}">${code}</option>`).join("");
+  el("t-dagen").innerHTML = DAGEN
+    .map(([n, kort]) => `<label><input type="checkbox" value="${n}"${n <= "5" ? " checked" : ""}><span>${kort}</span></label>`).join("");
+
+  function plaatBijwerken() {
+    const land = el("t-landcode").value;
+    el("t-kenteken").closest(".plaat").dataset.land = land;
+    el("t-kenteken").placeholder = KENTEKEN_VOORBEELD[land] || "Kenteken";
+  }
+  el("t-landcode").addEventListener("change", () => { plaatBijwerken(); el("t-kenteken").focus(); });
+  el("t-kenteken").addEventListener("blur", () => {
+    if (el("t-landcode").value === "NL" && isGeldigKenteken(el("t-kenteken").value))
+      el("t-kenteken").value = formatteerKenteken(el("t-kenteken").value);
+  });
+
+  const zetDagen = dagen => el("t-dagen").querySelectorAll("input").forEach(i => { i.checked = dagen.includes(i.value); });
+  document.querySelectorAll(".snelkeuze button").forEach(b => b.addEventListener("click", () => zetDagen(b.dataset.dagen)));
+
+  function nachtHint() {
+    const van = el("t-van").value, tot = el("t-tot").value;
+    el("t-nacht").hidden = !(van && tot && tot < van);
+  }
+  el("t-van").addEventListener("input", nachtHint);
+  el("t-tot").addEventListener("input", nachtHint);
+
+  const TOEGANG_VELDEN = { naam: "t-naam", soort: "t-soort", kenteken: "t-kenteken", dagen: "t-dagen", van: "t-van", tot: "t-tot" };
+  function toegangFouten(fouten = {}) {
+    Object.entries(TOEGANG_VELDEN).forEach(([veld, id]) => {
+      const v = el(id).closest(".veld");
+      v.classList.toggle("fout", !!fouten[veld]);
+      v.querySelector(".foutmelding").textContent = fouten[veld] || "";
+    });
+  }
+
+  function formulierLeeg() {
+    bewerkId = null;
+    el("toegang-form").reset();
+    zetDagen("12345");
+    el("t-van").value = "07:00";
+    el("t-tot").value = "18:00";
+    plaatBijwerken();
+    nachtHint();
+    toegangFouten();
+    el("toegang-titel").textContent = "Kenteken toevoegen";
+    el("t-opslaan").textContent = "Toevoegen";
+    el("t-annuleer").hidden = true;
+  }
+
+  function bewerk(t) {
+    bewerkId = t.id;
+    el("t-naam").value = t.naam;
+    el("t-soort").value = t.soort;
+    el("t-landcode").value = t.landcode || "NL";
+    plaatBijwerken();
+    el("t-kenteken").value = (t.landcode || "NL") === "NL" ? formatteerKenteken(t.kenteken) : t.kenteken;
+    zetDagen(t.dagen);
+    el("t-van").value = t.van;
+    el("t-tot").value = t.tot;
+    el("t-opmerking").value = t.opmerking;
+    nachtHint();
+    toegangFouten();
+    el("toegang-melding").innerHTML = "";
+    el("toegang-titel").textContent = `${t.naam} wijzigen`;
+    el("t-opslaan").textContent = "Opslaan";
+    el("t-annuleer").hidden = false;
+    el("toegang-form").scrollIntoView({ behavior: "smooth", block: "start" });
+    el("t-naam").focus({ preventScroll: true });
+  }
+
+  el("t-annuleer").addEventListener("click", () => { formulierLeeg(); el("toegang-melding").innerHTML = ""; });
+
+  el("toegang-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const invoer = {
+      id: bewerkId,
+      naam: el("t-naam").value.trim(),
+      soort: el("t-soort").value,
+      kenteken: el("t-kenteken").value,
+      landcode: el("t-landcode").value,
+      dagen: [...el("t-dagen").querySelectorAll("input:checked")].map(i => i.value),
+      van: el("t-van").value,
+      tot: el("t-tot").value,
+      opmerking: el("t-opmerking").value.trim()
+    };
+    try {
+      await api("/api/beheer/toegang", { methode: "POST", data: invoer, token: token() });
+      const wat = bewerkId ? "gewijzigd" : "toegevoegd";
+      formulierLeeg();
+      el("toegang-melding").innerHTML = `<div class="melding melding-succes">${escapeHtml(invoer.naam)} is ${wat}.</div>`;
+      haalToegang();
+    } catch (fout) {
+      if (fout.status === 401) return uitgelogd();
+      toegangFouten(fout.fouten);
+      el("toegang-melding").innerHTML = `<div class="melding melding-fout">${escapeHtml(fout.message)}</div>`;
+    }
+  });
+
+  async function verwijderToegang(t) {
+    if (!confirm(`${t.naam} (${t.kenteken}) van de lijst halen?`)) return;
+    try {
+      await api("/api/beheer/toegang/verwijder", { methode: "POST", data: { id: t.id }, token: token() });
+      if (bewerkId === t.id) formulierLeeg();
+      el("toegang-melding").innerHTML = `<div class="melding melding-info">${escapeHtml(t.naam)} is verwijderd.</div>`;
+      haalToegang();
+    } catch (fout) { toonServerFout(fout); }
+  }
+
   el("login-form").addEventListener("submit", async e => {
     e.preventDefault();
     try {
@@ -183,9 +364,11 @@
   document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => {
     document.querySelectorAll(".tab").forEach(x => x.classList.toggle("actief", x === t));
     actieveTab = t.dataset.tab;
-    el("zoek").hidden = el("filter").hidden = actieveTab === "slagboom" || actieveTab === "uitrijden";
+    el("zoek").hidden = el("filter").hidden = ["slagboom", "uitrijden", "toegang"].includes(actieveTab);
     el("uitrij-dag").hidden = actieveTab !== "uitrijden";
+    el("toegang-form").hidden = actieveTab !== "toegang";
     if (actieveTab === "uitrijden") haalUitrijden();
+    if (actieveTab === "toegang") haalToegang();
     renderTabel();
   }));
 
@@ -453,7 +636,43 @@
         Die slagboom gaat altijd open; alleen kentekens van gasten worden bewaard.</p>`;
   }
 
+  function dagenTekst(dagen) {
+    if (dagen === "1234567") return "elke dag";
+    if (dagen === "12345") return "ma t/m vr";
+    if (dagen === "67") return "weekend";
+    return DAGEN.filter(([n]) => dagen.includes(n)).map(([, k]) => k).join(" ");
+  }
+
+  function renderToegang() {
+    if (!toegang) return `<p class="leeg">Laden...</p>`;
+    if (!toegang.length) return `<p class="leeg">Er staan nog geen kentekens op de lijst. Voeg hierboven de eerste medewerker toe.</p>`;
+    const nu = toegang.filter(t => t.nu_welkom).length;
+    const regels = toegang.map(t => `<tr>
+        <td><strong>${escapeHtml(t.naam)}</strong><br><span class="hint">${escapeHtml(SOORT_NAAM[t.soort] || t.soort)}${t.opmerking ? ` · ${escapeHtml(t.opmerking)}` : ""}</span></td>
+        <td>${kentekenHtml(t.kenteken, t.landcode)}</td>
+        <td><span class="dagen-mini" title="${escapeHtml(dagenTekst(t.dagen))}">${DAGEN.map(([n, k]) => `<i${t.dagen.includes(n) ? ` class="aan"` : ""}>${k}</i>`).join("")}</span></td>
+        <td class="mono">${t.van} – ${t.tot}${t.tot < t.van ? ` <span class="hint">(+1)</span>` : ""}</td>
+        <td>${t.nu_welkom ? `<span class="badge badge-vrij">Mag erin</span>` : `<span class="badge badge-bezet">Buiten tijd</span>`}</td>
+        <td>${t.laatst_gezien ? (t.laatst_gezien.slice(0, 10) === data.vandaag ? `vandaag · ${tijdKort(t.laatst_gezien)}` : datumTijd(t.laatst_gezien)) : `<span class="hint">nog niet</span>`}</td>
+        <td class="acties"><button class="btn btn-rand btn-klein" data-bewerk="${t.id}" title="Wijzigen">Wijzig</button>
+          <button class="btn btn-rand btn-klein knop-weg" data-weg="${t.id}" title="Van de lijst halen">Weg</button></td>
+      </tr>`).join("");
+    return `
+      <h3 class="tabel-kop" style="margin-top:2rem">Op de lijst <span class="hint">(${toegang.length} kenteken${toegang.length === 1 ? "" : "s"}, ${nu} mag er nu in)</span></h3>
+      <table class="data-tabel"><thead><tr><th>Naam</th><th>Kenteken</th><th>Dagen</th><th>Tijden</th><th>Nu</th><th>Laatst gezien</th><th></th></tr></thead><tbody>${regels}</tbody></table>
+      <p class="hint" style="margin-top:1.2rem">Buiten deze tijden gaat de slagboom niet vanzelf open; dan krijgt de bestuurder de intercom.
+        Bij de uitrit gaat de slagboom altijd open.</p>`;
+  }
+
   function renderTabel() {
+    if (actieveTab === "toegang") {
+      el("tabel").innerHTML = renderToegang();
+      el("tabel").querySelectorAll("[data-bewerk]").forEach(b => b.addEventListener("click", () =>
+        bewerk(toegang.find(t => t.id === Number(b.dataset.bewerk)))));
+      el("tabel").querySelectorAll("[data-weg]").forEach(b => b.addEventListener("click", () =>
+        verwijderToegang(toegang.find(t => t.id === Number(b.dataset.weg)))));
+      return;
+    }
     if (actieveTab === "slagboom") {
       el("tabel").innerHTML = renderSlagboom();
       return;
@@ -476,6 +695,7 @@
     renderTabel();
   }
 
+  plaatBijwerken();
   toonScherm();
 </script>
 </body>

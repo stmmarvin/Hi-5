@@ -1,7 +1,7 @@
 :root {
-  --bos: #0f2419;
-  --bos-2: #173426;
-  --mos: #2c5a3f;
+  --bos: #185336;
+  --bos-2: #185336;
+  --mos: #185336;
   --lime: #e3d5a5;
   --lime-2: #d4c48d;
   --creme: #f4eee2;
@@ -976,3 +976,31 @@ html, body { overflow-x: clip; }
 :root[data-thema="donker"] .veld .plaat input:focus { background: rgba(255, 255, 255, .25); }
 :root[data-thema="donker"] .veld .plaat input::placeholder { color: rgba(19, 32, 26, .45); }
 :root[data-thema="donker"] .plaat .eu select { background: transparent; color: #fff; }
+
+.toegang-form { border-bottom: 1.5px dashed var(--lijn); padding-bottom: 1.2rem; margin-bottom: .4rem; }
+.toegang-kop { margin-bottom: 1rem; }
+.toegang-kop .hint { margin: 0; }
+.veld-label { font-family: var(--mono); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; margin-bottom: .45rem; color: var(--grijs); }
+.dagkiezer { display: flex; flex-wrap: wrap; gap: .35rem; }
+.veld .dagkiezer label { margin: 0; text-transform: none; letter-spacing: 0; font: 600 .95rem var(--sans); color: var(--inkt); cursor: pointer; }
+.dagkiezer input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.dagkiezer span { display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border: 1.5px solid var(--lijn); border-radius: 50%; background: var(--creme); transition: background .15s, color .15s; }
+.dagkiezer input:checked + span { background: var(--bos); color: #fff; border-color: var(--bos); }
+.dagkiezer input:focus-visible + span { outline: 2px solid var(--lime); outline-offset: 2px; }
+.veld.fout .dagkiezer span { border-color: var(--rood); }
+.snelkeuze { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+.snelkeuze button { background: none; border: 0; padding: 0; font: 600 .82rem var(--sans); color: var(--inkt); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.snelkeuze button + button::before { content: "·"; display: inline-block; margin-right: .4rem; text-decoration: none; }
+.toegang-knoppen { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; margin-bottom: .8rem; }
+.dagen-mini { display: inline-flex; gap: 2px; }
+.dagen-mini i { font: 600 .68rem var(--mono); font-style: normal; padding: .2rem .3rem; border-radius: 4px; color: var(--grijs); opacity: .35; }
+.dagen-mini i.aan { background: var(--bos); color: #fff; opacity: 1; }
+.data-tabel td.acties { white-space: nowrap; text-align: right; }
+.knop-weg:hover { background: var(--rood); color: #fff; border-color: var(--rood); }
+:root[data-thema="donker"] .dagkiezer input:checked + span,
+:root[data-thema="donker"] .dagen-mini i.aan { background: var(--mos); color: #13201a; border-color: var(--mos); }
+@media (max-width: 700px) {
+  .tabs { display: flex; flex-wrap: wrap; justify-content: center; border-radius: 22px; width: 100%; }
+  .tab { padding: .55rem .85rem; }
+  .data-tabel td.acties { text-align: left; }
+}

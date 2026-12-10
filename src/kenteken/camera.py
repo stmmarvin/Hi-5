@@ -23,7 +23,8 @@ os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")
 import cv2
 
 from kenteken import config, live
-from kenteken.beslissing import Besluit, Resultaat, beslis, beslis_uitrit
+from kenteken import toegang
+from kenteken.beslissing import Besluit, Resultaat, beslis, beslis_toegang, beslis_uitrit
 from kenteken.database import log_camerareg, verbinding, zoek_reserveringen
 from kenteken.pipeline import Lezing, laad_modellen, lees_kenteken
 from kenteken.stemmen import Stemmer
@@ -77,11 +78,19 @@ def _teken_lezing(frame, lezing: Lezing) -> None:
 def _beslis_en_log(lezing: Lezing, vandaag: date, loggen: bool, uitrit: bool = False) -> Besluit:
     regels = beslis_uitrit if uitrit else beslis
     gebeurtenis = config.GEBEURTENIS_VERTREK if uitrit else config.GEBEURTENIS_AANKOMST
+    moment = datetime.combine(vandaag, datetime.now().time())
     with verbinding() as conn:
         reserveringen = zoek_reserveringen(conn, lezing.kandidaten)
         besluit = regels(lezing.kandidaten, reserveringen, lezing.betrouwbaarheid, vandaag, config.MIN_BETROUWBAARHEID)
+        if besluit.reservering is None:
+            vast = beslis_toegang(lezing.kandidaten, toegang.zoek(conn, lezing.kandidaten),
+                                  lezing.betrouwbaarheid, moment, config.MIN_BETROUWBAARHEID, uitrit)
+            if vast and (uitrit or besluit.resultaat is not Resultaat.OPEN):
+                besluit = vast
         if loggen:
             log_camerareg(conn, besluit, datetime.now(), gebeurtenis)
+            if besluit.toegang and besluit.resultaat is Resultaat.OPEN:
+                toegang.gezien(conn, besluit.toegang.id, datetime.now())
     return besluit
 
 
@@ -159,10 +168,11 @@ def main(argv: list[str] | None = None) -> int:
                         recent[akkoord] = nu
                         kenteken = f"{akkoord[0]} ({akkoord[1]})"
                         if uitrit:
-                            wie = besluit.reservering.naam if besluit.reservering else besluit.reden
+                            wie = besluit.naam or besluit.reden
                             resultaat = (f"UITRIT OPEN - {kenteken}: {wie}", GROEN, nu + TOON_RESULTAAT_S)
                         elif besluit.resultaat is Resultaat.OPEN:
-                            resultaat = (f"SLAGBOOM OPEN - {kenteken}", GROEN, nu + TOON_RESULTAAT_S)
+                            wie = f": {besluit.naam} ({besluit.reden})" if besluit.toegang else ""
+                            resultaat = (f"SLAGBOOM OPEN - {kenteken}{wie}", GROEN, nu + TOON_RESULTAAT_S)
                         else:
                             resultaat = (f"INTERCOM - {kenteken}: {besluit.reden}", ROOD, nu + TOON_RESULTAAT_S)
                         print(f"[{datetime.now():%H:%M:%S}] {kenteken} -> {besluit.resultaat.value} "
@@ -171,8 +181,8 @@ def main(argv: list[str] | None = None) -> int:
                             "soort": "besluit", "bron": hartslag.bron, "richting": args.richting,
                             "resultaat": besluit.resultaat.value, "reden": besluit.reden,
                             "kenteken": akkoord[0], "land": akkoord[1],
-                            "naam": besluit.reservering.naam
-                            if besluit.reservering and (uitrit or besluit.resultaat is Resultaat.OPEN) else "",
+                            "naam": besluit.naam
+                            if besluit.toegang or uitrit or besluit.resultaat is Resultaat.OPEN else "",
                         })
                         stemmer.reset()
                         eerste_detectie = None

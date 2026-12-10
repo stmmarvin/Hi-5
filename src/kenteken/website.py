@@ -18,6 +18,9 @@ API (JSON):
     GET  /api/beheer/reserveringen          (ingelogd)
     GET  /api/beheer/slagboom?datum=...     (ingelogd) passages + live camera
     GET  /api/beheer/uitrijden?datum=...    (ingelogd) wie rijdt er uit (camerareg 'B')
+    GET  /api/beheer/toegang                (ingelogd) vaste toegang (medewerkers e.d.)
+    POST /api/beheer/toegang                (ingelogd) toevoegen, of wijzigen als er een id bij zit
+    POST /api/beheer/toegang/verwijder      (ingelogd) {id}
     POST /api/camera                        alleen vanaf deze computer (kenteken.camera)
 """
 from __future__ import annotations
@@ -36,7 +39,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from kenteken import config, reserveringen
+from kenteken import config, reserveringen, toegang
 from kenteken.database import verbinding
 from kenteken.live import CameraStatus
 
@@ -167,6 +170,10 @@ class _Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     dag = date.today()
                 return self._json(200, self._database(lambda conn: reserveringen.uitrijoverzicht(conn, dag)))
+            if url.path == "/api/beheer/toegang":
+                if not self._ingelogd():
+                    return self._json(401, {"fout": "Log opnieuw in."})
+                return self._json(200, {"toegang": self._database(toegang.lijst)})
             if url.path.startswith("/api/"):
                 return self._json(404, {"fout": "Onbekend adres."})
             return self._bestand(url.path)
@@ -205,6 +212,10 @@ class _Handler(BaseHTTPRequestHandler):
                 with _sessies_slot:
                     _sessies.pop(kop[7:].strip(), None)
                 return self._json(200, {"ok": True})
+            if url.path in ("/api/beheer/toegang", "/api/beheer/toegang/verwijder"):
+                if not self._ingelogd():
+                    return self._json(401, {"fout": "Log opnieuw in."})
+                return self._toegang(url.path.endswith("/verwijder"))
             if url.path == "/api/camera":
                 if not self._van_deze_computer():
                     return self._json(403, {"fout": "Alleen de camera op deze computer mag dit."})
@@ -230,6 +241,31 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(409, {"fout": str(e)})
         print(f"Nieuwe reservering {bevestiging['nummer']}: {r.aankomst} t/m {r.vertrek}")
         self._json(201, bevestiging)
+
+    def _toegang(self, verwijderen: bool) -> None:
+        invoer = self._lees_json()
+        if invoer is None:
+            return self._json(400, {"fout": "Ongeldige invoer."})
+        try:
+            nummer = int(invoer["id"]) if invoer.get("id") not in (None, "") else None
+        except (TypeError, ValueError):
+            return self._json(400, {"fout": "Ongeldig nummer."})
+        if verwijderen:
+            if nummer is None:
+                return self._json(400, {"fout": "Ongeldig nummer."})
+            if not self._database(lambda conn: toegang.verwijder(conn, nummer)):
+                return self._json(404, {"fout": "Deze toegang bestaat niet meer."})
+            return self._json(200, {"ok": True})
+        try:
+            t = toegang.controleer(invoer)
+        except reserveringen.Ongeldig as e:
+            return self._json(400, {"fout": "Controleer de rood gemarkeerde velden.", "fouten": e.velden})
+        if nummer is None:
+            nummer = self._database(lambda conn: toegang.voeg_toe(conn, t))
+            return self._json(201, {"id": nummer})
+        if not self._database(lambda conn: toegang.wijzig(conn, nummer, t)):
+            return self._json(404, {"fout": "Deze toegang bestaat niet meer."})
+        self._json(200, {"id": nummer})
 
     def _login(self) -> None:
         invoer = self._lees_json() or {}
