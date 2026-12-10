@@ -15,6 +15,10 @@ os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
 
 _LEESMODEL = "PP-OCRv6_medium_rec"
 
+# Gemeten: 4 threads is snel en stabiel; meer (Paddle neemt standaard 10) is vaak trager.
+# Op kleine computers blijft zo een kern vrij voor het camerabeeld.
+_THREADS = max(1, min(4, (os.cpu_count() or 4) - 1))
+
 
 @dataclass
 class _Regel:
@@ -37,6 +41,7 @@ def _ocr():
             use_doc_unwarping=False,
             use_textline_orientation=False,
             enable_mkldnn=False,
+            cpu_threads=_THREADS,
         )
     except (TypeError, ValueError):
         return PaddleOCR(lang="en", use_angle_cls=False, show_log=False)
@@ -49,7 +54,7 @@ def _lezer():
         from paddleocr import TextRecognition
     except ImportError:
         return None
-    return TextRecognition(model_name=_LEESMODEL, enable_mkldnn=False)
+    return TextRecognition(model_name=_LEESMODEL, enable_mkldnn=False, cpu_threads=_THREADS)
 
 
 def laad_model() -> None:
