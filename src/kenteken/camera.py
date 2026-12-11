@@ -32,6 +32,7 @@ from kenteken.ai_proces import AiProces
 from kenteken.beslissing import Besluit, Resultaat, beslis, beslis_toegang, beslis_uitrit
 from kenteken.database import log_camerareg, verbinding, zoek_reserveringen
 from kenteken.pipeline import Lezing
+from kenteken.slagboom_beeld import SlagboomAnimatie, teken_slagboom
 from kenteken.stemmen import Stemmer
 
 VENSTER = "Slagboom - kentekenherkenning (Q = stoppen)"
@@ -108,6 +109,7 @@ class Herkenner:
         self.leestijden: deque[float] = deque(maxlen=10)
         self._laatst_gezien = 0.0
         self._recent: dict = {}  # (kenteken, land) -> tijdstip verwerkt
+        self.slagboom = SlagboomAnimatie()  # getekende slagboom in het beeld
 
     def max_tijd(self) -> float:
         """Normaal 3 s. Op een trage computer passen de nodige lezingen daar niet in;
@@ -126,12 +128,14 @@ class Herkenner:
         self.stemmer.reset()
         self.eerste_detectie = None
 
-    def _toon(self, tekst: str, kleur) -> None:
+    def _toon(self, tekst: str, kleur, slagboom_open: bool = False) -> None:
         self.resultaat = (tekst, kleur, time.monotonic() + TOON_RESULTAAT_S)
+        if slagboom_open:
+            self.slagboom.open(time.monotonic(), TOON_RESULTAAT_S)
 
     def _intercom(self, reden: str) -> None:
         if self.uitrit:  # bij de uitrit wordt niemand opgesloten
-            self._toon(f"UITRIT OPEN - {reden}", GROEN)
+            self._toon(f"UITRIT OPEN - {reden}", GROEN, slagboom_open=True)
             print(f"[{datetime.now():%H:%M:%S}] {reden} -> OPEN (uitrit)", flush=True)
             live.meld({"soort": "besluit", "bron": self.bron_naam, "richting": "uit",
                        "resultaat": "OPEN", "reden": reden})
@@ -179,10 +183,10 @@ class Herkenner:
         self._recent[akkoord] = tijd
         kenteken = f"{akkoord[0]} ({akkoord[1]})"
         if self.uitrit:
-            self._toon(f"UITRIT OPEN - {kenteken}: {besluit.naam or besluit.reden}", GROEN)
+            self._toon(f"UITRIT OPEN - {kenteken}: {besluit.naam or besluit.reden}", GROEN, slagboom_open=True)
         elif besluit.resultaat is Resultaat.OPEN:
             wie = f": {besluit.naam} ({besluit.reden})" if besluit.toegang else ""
-            self._toon(f"SLAGBOOM OPEN - {kenteken}{wie}", GROEN)
+            self._toon(f"SLAGBOOM OPEN - {kenteken}{wie}", GROEN, slagboom_open=True)
         else:
             self._toon(f"INTERCOM - {kenteken}: {besluit.reden}", ROOD)
         print(f"[{datetime.now():%H:%M:%S}] {kenteken} -> {besluit.resultaat.value} "
@@ -229,6 +233,7 @@ def _teken(frame, herkenner: Herkenner, vers: bool, fps: float):
     if beeld.shape[1] > TOON_BREEDTE:
         hoogte = round(beeld.shape[0] * TOON_BREEDTE / beeld.shape[1])
         beeld = cv2.resize(beeld, (TOON_BREEDTE, hoogte), interpolation=cv2.INTER_AREA)
+    teken_slagboom(beeld, herkenner.slagboom.hoek(time.monotonic()))
     if not vers:
         _balk(beeld, "GEEN BEELD - opnieuw verbinden...", ROOD)
     elif r is not None and time.monotonic() < r[2]:
