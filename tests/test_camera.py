@@ -233,3 +233,8 @@ def test_uitrit_gaat_altijd_open_ook_als_niet_herkend(monkeypatch):
     h._intercom("kenteken niet herkend")
     assert meldingen[-1]["resultaat"] == "OPEN" and meldingen[-1]["richting"] == "uit"
     assert h.resultaat[0].startswith("UITRIT OPEN")
+
+
+def test_ir_bron_herkend():
+    assert videobron.is_ir("ir") and videobron.is_ir(" IR ")
+    assert not videobron.is_ir("0") and not videobron.is_ir("rtsp://x/ir")

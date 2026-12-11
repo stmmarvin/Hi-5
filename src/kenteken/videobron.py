@@ -107,9 +107,25 @@ def meet(cap, meettijd: float = MEETTIJD_S) -> Meting | None:
     return Meting(n / (time.monotonic() - begin), helder, frame.shape[1], frame.shape[0])
 
 
+def _open_ir():
+    from kenteken.ir_camera import IrCamera
+    return IrCamera()
+
+
+def is_ir(bron: str) -> bool:
+    return bron.strip().lower() == "ir"
+
+
 def open_bron(bron: str):
     """Geeft (cap, meting, instelling) of (None, None, None). Neemt de eerste goede
     instelling, anders de beste die wel beeld geeft."""
+    if is_ir(bron):  # infraroodcamera van de laptop (Windows Hello)
+        cap = _open_ir()
+        meting = meet(cap) if cap.isOpened() else None
+        if meting is None:
+            cap.release()
+            return None, None, None
+        return cap, meting, None
     if not bron.isdigit():
         cap = _open_stroom(bron)
         meting = meet(cap) if cap.isOpened() else None
@@ -169,7 +185,10 @@ class Videobron:
             return None, None
 
         def heropen():
-            nieuw = _open_stroom(bron) if inst is None else _open_webcam(int(bron), *inst)
+            if is_ir(bron):
+                nieuw = _open_ir()
+            else:
+                nieuw = _open_stroom(bron) if inst is None else _open_webcam(int(bron), *inst)
             if nieuw.isOpened():
                 return nieuw
             nieuw.release()
