@@ -38,6 +38,11 @@ MODEL_PAD = os.getenv("MODEL_PAD", "models/best.pt")
 CAMERA = os.getenv("CAMERA", "0")
 CAMERA_RICHTING = os.getenv("CAMERA_RICHTING", "in")
 CAMERA_UITRIT = os.getenv("CAMERA_UITRIT", "1")
+# Infraroodcamera van de laptop: "auto" = vanzelf aan als het donker is, "uit" = nooit.
+CAMERA_IR = os.getenv("CAMERA_IR", "auto").strip().lower()
+# Helderheid (0-255) van de gewone camera: daaronder gaat IR aan, daarboven weer uit.
+IR_AAN_ONDER = float(os.getenv("IR_AAN_ONDER", "50"))
+IR_UIT_BOVEN = float(os.getenv("IR_UIT_BOVEN", "70"))
 
 MIN_DETECTIE_CONF = float(os.getenv("MIN_DETECTIE_CONF", "0.40"))
 # Gemiddelde helderheid (0-255) waaronder het beeld als 'donker' geldt en eerst opgehelderd wordt.

@@ -224,7 +224,7 @@ class Herkenner:
                 stop.wait(0.5)
 
 
-def _teken(frame, herkenner: Herkenner, vers: bool, fps: float):
+def _teken(frame, herkenner: Herkenner, vers: bool, fps: float, ir: bool = False):
     beeld = frame.copy()
     lezing, r, bezig = herkenner.lezing, herkenner.resultaat, herkenner.eerste_detectie is not None
     if vers and lezing is not None:
@@ -240,7 +240,7 @@ def _teken(frame, herkenner: Herkenner, vers: bool, fps: float):
         _balk(beeld, "Kenteken lezen...", GEEL)
     else:
         _balk(beeld, "Wachten op auto...", GRIJS)
-    nacht = "  |  NACHTSTAND" if herkenner.nacht else ""
+    nacht = "  |  INFRAROOD" if ir else "  |  NACHTSTAND" if herkenner.nacht else ""
     cv2.putText(beeld, f"{fps:.0f} beelden/s{nacht}", (15, beeld.shape[0] - 15),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.6, WIT, 1, cv2.LINE_AA)
     return beeld
@@ -292,7 +292,8 @@ def _toon_beeld(bron, herkenner: Herkenner, hartslag) -> None:
                 tijden.append(nu)
                 vorige = nummer
             fps = (len(tijden) - 1) / (tijden[-1] - tijden[0]) if len(tijden) > 1 else 0.0
-            cv2.imshow(VENSTER, _teken(frame, herkenner, vers, fps))
+            ir = videobron.is_ir_bron(bron)
+            cv2.imshow(VENSTER, _teken(frame, herkenner, vers, fps, ir))
             getekend, getoond = nu, True
         if getoond:
             toets = cv2.waitKey(10) & 0xFF
@@ -322,12 +323,15 @@ def main(argv: list[str] | None = None) -> int:
         args.camera = config.CAMERA_UITRIT if uitrit else config.CAMERA
     camera = str(args.camera).strip()
     print("Camera openen...", flush=True)
-    bron, meting = videobron.Videobron.van(camera)
+    bron, meting = videobron.van(camera, config.CAMERA_IR, config.IR_AAN_ONDER, config.IR_UIT_BOVEN)
     if bron is None:
         _geen_camera(camera)
         return 2
     print(f"Camera: {meting.breedte}x{meting.hoogte}, {meting.fps:.0f} beelden/s", flush=True)
-    if videobron.is_ir(camera):
+    if isinstance(bron, videobron.AutoIr):
+        print("Infraroodcamera gevonden: gaat vanzelf aan als het donker is "
+              f"(helderheid onder {config.IR_AAN_ONDER:.0f}) en weer uit als het licht is.", flush=True)
+    elif videobron.is_ir(camera):
         print("Infraroodcamera: alleen beelden met het IR-lampje aan worden gebruikt. "
               "Bereik ongeveer 1 meter (bedoeld voor Windows Hello).", flush=True)
     elif meting.zwart:
