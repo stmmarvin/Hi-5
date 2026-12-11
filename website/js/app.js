@@ -215,7 +215,7 @@ function renderLayout() {
   const pagina = location.pathname.split("/").pop() || "index.html";
   const links = [
     ["index.html#verblijven", "Verblijven"],
-    ["index.html#te-doen", "Te doen"],
+    ["index.html#te-doen", "Activiteiten"],
     ["beschikbaarheid.html", "Beschikbaarheid"],
     ["#contact", "Contact"],
     ["admin.html", "Beheer"]
