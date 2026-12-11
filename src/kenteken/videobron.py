@@ -232,3 +232,83 @@ class Videobron:
     def sluit(self) -> None:
         self._stop.set()
         self._thread.join(timeout=6)
+
+
+class AutoIr:
+    """Gewone camera overdag, infrarood in het donker (vanzelf).
+
+    Beide camera's lopen tegelijk. De gewone camera meet steeds hoe licht het is;
+    is het WACHT_S lang donkerder dan aan_onder, dan komen de beelden van de IR-camera.
+    Is het WACHT_S lang lichter dan uit_boven, dan weer van de gewone camera. Het
+    verschil tussen de twee grenzen voorkomt heen-en-weer springen bij schemer.
+    Zelfde vorm als Videobron (nieuwste, vers, sluit).
+    """
+
+    WACHT_S = 3.0
+
+    def __init__(self, kleur, ir, aan_onder: float, uit_boven: float, wacht_s: float = WACHT_S):
+        self.kleur, self.ir = kleur, ir
+        self.aan_onder, self.uit_boven, self.wacht_s = aan_onder, uit_boven, wacht_s
+        self.ir_actief = False
+        self._sinds: float | None = None
+        self._laatst: tuple | None = None
+        self._nummer = 0
+        self._slot = threading.Lock()
+
+    def _kies(self) -> None:
+        _, beeld, _ = self.kleur.nieuwste()
+        if beeld is None or not self.kleur.vers():
+            return
+        helder = float(beeld[::16, ::16].mean())
+        wil_ir = helder < self.uit_boven if self.ir_actief else helder < self.aan_onder
+        if wil_ir == self.ir_actief:
+            self._sinds = None
+            return
+        nu = time.monotonic()
+        if self._sinds is None:
+            self._sinds = nu
+        if nu - self._sinds >= self.wacht_s:
+            self.ir_actief, self._sinds = wil_ir, None
+            print(f"[{time.strftime('%H:%M:%S')}] {'Donker: infrarood AAN' if wil_ir else 'Licht: infrarood UIT'} "
+                  f"(helderheid {helder:.0f})", flush=True)
+
+    def _bron(self):
+        return self.ir if self.ir_actief and self.ir.vers() else self.kleur
+
+    def nieuwste(self) -> tuple[int, np.ndarray | None, float]:
+        with self._slot:
+            self._kies()
+            bron = self._bron()
+            n, beeld, t = bron.nieuwste()
+            sleutel = (bron is self.ir, n)
+            if sleutel != self._laatst:
+                self._laatst = sleutel
+                self._nummer += 1
+            return self._nummer, beeld, t
+
+    def vers(self) -> bool:
+        return self._bron().vers()
+
+    def sluit(self) -> None:
+        self.kleur.sluit()
+        self.ir.sluit()
+
+
+def van(bron: str, ir: str = "uit", aan_onder: float = 50, uit_boven: float = 70):
+    """Opent de camera. Bij een webcam en ir="auto" komt de IR-camera van de laptop
+    erbij als die er is (Windows); anders gewoon alleen de gewone camera."""
+    kleur, meting = Videobron.van(bron)
+    if kleur is None or ir != "auto" or not bron.strip().isdigit():
+        return kleur, meting
+    from kenteken import ir_camera
+    if not ir_camera.beschikbaar():
+        return kleur, meting
+    ir_bron, _ = Videobron.van("ir")
+    if ir_bron is None:
+        return kleur, meting
+    return AutoIr(kleur, ir_bron, aan_onder, uit_boven), meting
+
+
+def is_ir_bron(bron) -> bool:
+    """Komen de beelden nu van een infraroodcamera?"""
+    return bool(getattr(bron, "ir_actief", False))
