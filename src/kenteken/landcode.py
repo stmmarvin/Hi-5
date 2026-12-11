@@ -124,7 +124,26 @@ def kandidaten(ocr_tekst: str, band_code: str | None = None) -> list[Kandidaat]:
     if not gevonden and 2 <= len(teksten[0]) <= 8:
         gevonden = {(teksten[0], band_code or ONBEKEND_LAND): 0}
 
-    return sorted(
+    resultaat = sorted(
         (Kandidaat(k, land, n) for (k, land), n in gevonden.items()),
         key=lambda c: (c.aanpassingen, c.landcode, c.kenteken),
     )
+    return (_zonder_strook(teksten[0]) if not band_code else []) + resultaat
+
+
+def _zonder_strook(tekst: str) -> list[Kandidaat]:
+    """Zwart-wit beeld (infraroodcamera 's nachts): de blauwe EU-strook is dan niet
+    aan de kleur te herkennen, en de landcode wordt als deel van het kenteken gelezen
+    ('NL65XVJF'). Past de rest precies bij het formaat van dat land, dan is dat de
+    meest waarschijnlijke lezing."""
+    for land in sorted(_GECOMPILEERD, key=len, reverse=True):
+        rest = tekst[len(land):]
+        if tekst.startswith(land) and len(rest) >= 4:
+            beste: dict[str, int] = {}
+            for variant, n in _varianten(rest):
+                if past_bij_land(variant, land) and n < beste.get(variant, 99):
+                    beste[variant] = n
+            if beste:
+                return sorted((Kandidaat(k, land, n) for k, n in beste.items()),
+                              key=lambda c: (c.aanpassingen, c.kenteken))
+    return []

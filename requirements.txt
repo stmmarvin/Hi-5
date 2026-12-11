@@ -5,3 +5,15 @@ opencv-python>=4.9,<5
 numpy<3
 PyMySQL>=1.1,<2
 pytest>=8,<9
+# Infraroodcamera van de laptop (--camera ir), alleen Windows
+winrt-runtime>=3; sys_platform == "win32"
+winrt-Windows.Foundation>=3; sys_platform == "win32"
+winrt-Windows.Foundation.Collections>=3; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging>=3; sys_platform == "win32"
+winrt-Windows.Media>=3; sys_platform == "win32"
+winrt-Windows.Media.Capture>=3; sys_platform == "win32"
+winrt-Windows.Media.Capture.Frames>=3; sys_platform == "win32"
+winrt-Windows.Media.Devices>=3; sys_platform == "win32"
+winrt-Windows.Media.Devices.Core>=3; sys_platform == "win32"
+winrt-Windows.Media.MediaProperties>=3; sys_platform == "win32"
+winrt-Windows.Storage.Streams>=3; sys_platform == "win32"
