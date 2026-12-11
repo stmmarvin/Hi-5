@@ -51,5 +51,8 @@ MAX_KANDIDATEN = 50
 
 WEBSITE_URL = os.getenv("WEBSITE_URL", "http://127.0.0.1:8000")
 WEBSITE_POORT = int(os.getenv("WEBSITE_POORT", "8000"))
+# IP-adressen van andere laptops met een camera (bijv. de uitrit), gescheiden door komma's.
+# Alleen die mogen, naast deze computer, live meldingen sturen naar /api/camera.
+CAMERA_LAPTOPS = [a.strip() for a in os.getenv("CAMERA_LAPTOPS", "").split(",") if a.strip()]
 BEHEER_GEBRUIKER = os.getenv("BEHEER_GEBRUIKER", "bert")
 BEHEER_WACHTWOORD = os.getenv("BEHEER_WACHTWOORD", "groeneweide")

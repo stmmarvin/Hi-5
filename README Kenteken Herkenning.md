@@ -87,6 +87,50 @@ Een reservering op de website komt in
 venster: het beheer (http://localhost:8000/admin.html) toont dan live of de camera aan staat, wat hij ziet en wie er
 binnen is. Zie [website/README.md](website/README.md).
 
+### 4b. Drie laptops: beheer, ingang en uitrit
+| Laptop | Rol | Draait |
+|---|---|---|
+| **A** (Boer Bert) | server + beheer | database + website (`admin.html`) |
+| **B** | ingang | `camera.sh` → schrijft `A` (aankomst) in de database van laptop A |
+| **C** | uitrit | `camera-uitrit.sh` → schrijft `B` (vertrek) in de database van laptop A |
+
+Alle drie gebruiken **één** database: die van laptop A. **Beheer → Uitrijden → "Op het terrein"** laat zien wie er nu binnen is.
+
+0. Zet alle laptops op **hetzelfde netwerk**. Schoolwifi (eduroam) blokkeert vaak verkeer tussen laptops; gebruik dan een **hotspot van je telefoon**.
+   Zoek van elke laptop het IP-adres op (Mac: `ipconfig getifaddr en0`, Windows: `ipconfig` → IPv4-adres). Hieronder: A = `192.168.1.10`, B = `192.168.1.21`, C = `192.168.1.22`.
+1. **Laptop A**: zet in `.env` de regel `CAMERA_LAPTOPS=192.168.1.21,192.168.1.22` (de IP's van B en C). Start daarna:
+   ```
+   docker compose --profile test up -d db
+   docker compose stop website                 (alleen als de website in Docker draaide)
+   ./website.sh --host 0.0.0.0                 (Windows: .\website.bat --host 0.0.0.0)
+   ```
+   De website start hier **zonder Docker**, zodat B en C hem kunnen bereiken. Vraagt de Mac "inkomende verbindingen toestaan?" → **Sta toe**.
+   Boer Bert opent het beheer op laptop A: http://localhost:8000/admin.html (of op een andere laptop: http://192.168.1.10:8000/admin.html).
+2. **Laptop B en C** hebben het project nodig, plus:
+   ```
+   python3.11 -m venv .venv                    (als .venv nog niet bestaat)
+   .venv/bin/python -m pip install -r requirements.txt
+   .venv/bin/python -m pip install -e .
+   ```
+   en het model `models/best.pt` (staat niet in git: kopieer het van laptop A, bijv. via AirDrop of USB).
+3. **Laptop B en C**: zet in `.env` (zelfde `DB_NAME`, `DB_USER` en `DB_PASSWORD` als op laptop A):
+   ```
+   DB_HOST=192.168.1.10
+   DB_PORT=3307
+   WEBSITE_URL=http://192.168.1.10:8000
+   CAMERA=0
+   CAMERA_UITRIT=0
+   ```
+4. Start de camera's: op **laptop B** `./camera.sh`, op **laptop C** `./camera-uitrit.sh` (Windows: `.\camera.bat` / `.\camera-uitrit.bat`).
+   In het beheer op laptop A staan nu **beide camera's aan**.
+5. Test: kenteken voor camera B (`SLAGBOOM OPEN`) → in het beheer staat de gast bij **Op het terrein**.
+   Hetzelfde kenteken voor camera C (`UITRIT OPEN`) → de gast verdwijnt van die lijst en staat bij **Uitgereden**.
+
+Lukt het niet?
+- B of C zegt `database niet bereikbaar`: test vanaf B/C of laptop A bereikbaar is met `ping 192.168.1.10`. Geen antwoord → ander netwerk (hotspot). Wel antwoord → firewall van laptop A moet poort 3307 en 8000 toestaan.
+- Het beheer zegt dat een camera uit staat terwijl hij draait: controleer `CAMERA_LAPTOPS` op laptop A (herstart daarna de website) en `WEBSITE_URL` op B/C.
+- IP-adressen kunnen veranderen als je opnieuw met het netwerk verbindt. Controleer ze voor de demo.
+
 ### 5. Testgevallen afvinken
 Vervang `<datum>` door een datum (jaar-maand-dag, bijv. `2026-12-02`). Kijk met `python -m kenteken.receptie lijst` wat de aankomst- en vertrekdatum van je testgast is.
 
@@ -104,7 +148,7 @@ Vervang `<datum>` door een datum (jaar-maand-dag, bijv. `2026-12-02`). Kijk met 
 | ☐ | 10 | Register | Zie stap 6 | regel met `A` (aankomst) erbij |
 | ☐ | 11 | Receptie wijzigt kenteken | `python -m kenteken.receptie wijzig-kenteken --bezoeker 1 --kenteken "FUK 1408H" --land D` | `Kenteken ... gewijzigd` |
 | ☐ | 12 | Verwijderen na vertrek (AVG) | Zie stap 7 | kenteken `(verwijderd)` |
-| ☐ | 13 | Automatische tests | `python -m pytest -q` | `63 passed` |
+| ☐ | 13 | Automatische tests | `python -m pytest -q` | `96 passed` |
 
 *`...` = `python -m kenteken.herken testfotos/duits.jpg`. Een foto in een andere map kan ook: `python -m kenteken.herken C:\pad\naar\foto.jpg`.*
 
@@ -428,7 +472,7 @@ docker compose up -d opruimen
 ```bash
 docker compose run --rm app pytest -q
 ```
-Je moet iets zien als **`63 passed`**. Alles groen = de beslisregels kloppen.
+Je moet iets zien als **`96 passed`**. Alles groen = de beslisregels kloppen.
 
 ---
 
