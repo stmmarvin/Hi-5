@@ -14,7 +14,7 @@ from kenteken import config
 class Detectie:
     klasse: str
     conf: float
-    box: tuple[int, int, int, int]  # x1, y1, x2, y2
+    box: tuple[int, int, int, int]
 
 
 @lru_cache(maxsize=1)

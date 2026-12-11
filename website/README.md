@@ -9,7 +9,7 @@ Website voor de boerencamping van Boer Bert. Gasten bekijken hier informatie ove
 | Onderwerp | Waarde |
 |---|---|
 | Plekken | 60: 40 tent of caravan (kampeerveld), 12 camper (camperveld), 8 safaritenten (achterste veld) |
-| Seizoen | 1 april t/m 31 oktober. Buiten het seizoen kun je niet boeken. |
+| Seizoen | Het hele jaar open. Alleen 1 april t/m 31 oktober kan weer aan met `ALLEEN_IN_SEIZOEN = true`. |
 | Terrein | 5 hectare, buitengebied, 4 km van het dorp |
 | Faciliteiten | Sanitairgebouw (12 douches, 14 toiletten), wasruimte, buitenzwembad, speelweide, winkeltje, kantine in de oude melkstal |
 

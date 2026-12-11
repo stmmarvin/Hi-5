@@ -35,15 +35,15 @@ def test_buitenlands_kenteken_met_land():
 
 
 @pytest.mark.parametrize("veld, waarde", [
-    ("kenteken", "XYZ"),                      # geen NL-formaat
+    ("kenteken", "XYZ"),
     ("kenteken", ""),
     ("email", "geen-email"),
     ("telefoon", "123"),
     ("naam", "R2-D2"),
     ("verblijf", "kasteel"),
     ("personen", 9),
-    ("vertrek", "2027-04-30"),                # voor aankomst
-    ("vertrek", "2027-11-02"),                # te lang en buiten seizoen
+    ("vertrek", "2027-04-30"),
+    ("vertrek", "2027-11-02"),
 ])
 def test_foute_invoer_geeft_fout_bij_het_juiste_veld(veld, waarde):
     with pytest.raises(Ongeldig) as fout:
@@ -87,7 +87,6 @@ def test_te_veel_personen_voor_camper():
 
 
 def test_prijs_gelijk_aan_website():
-    # 3 nachten tent, 2 personen: 3*24 + 2*3*4.50 + 2*3*1.25 = 72 + 27 + 7.50
     assert bereken_prijs("tent", date(2027, 5, 1), date(2027, 5, 4), 2) == Decimal("106.50")
 
 
@@ -95,7 +94,7 @@ def test_telefoon_in_int_kolom():
     assert telefoon_naar_db("0612345678") == 612345678
     assert telefoon_naar_db("+31612345678") == 612345678
     assert telefoon_uit_db(612345678) == "0612345678"
-    assert telefoon_naar_db("+4915123456789") is None  # past niet in INT
+    assert telefoon_naar_db("+4915123456789") is None
     assert telefoon_uit_db(None) == ""
 
 

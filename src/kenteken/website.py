@@ -17,7 +17,11 @@ API (JSON):
     POST /api/logout
     GET  /api/beheer/reserveringen          (ingelogd)
     GET  /api/beheer/slagboom?datum=...     (ingelogd) passages + live camera
-    POST /api/camera                        alleen vanaf deze computer (kenteken.camera)
+    GET  /api/beheer/uitrijden?datum=...    (ingelogd) wie rijdt er uit (camerareg 'B')
+    GET  /api/beheer/toegang                (ingelogd) vaste toegang (medewerkers e.d.)
+    POST /api/beheer/toegang                (ingelogd) toevoegen, of wijzigen als er een id bij zit
+    POST /api/beheer/toegang/verwijder      (ingelogd) {id}
+    POST /api/camera                        alleen vanaf deze computer of CAMERA_LAPTOPS (kenteken.camera)
 """
 from __future__ import annotations
 
@@ -35,7 +39,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from kenteken import config, reserveringen
+from kenteken import config, reserveringen, toegang
 from kenteken.database import verbinding
 from kenteken.live import CameraStatus
 
@@ -44,7 +48,7 @@ MAX_BODY = 20_000
 SESSIE_DUUR_S = 12 * 3600
 
 camera_status = CameraStatus()
-_sessies: dict[str, float] = {}  # token -> verloopt op
+_sessies: dict[str, float] = {}
 _sessies_slot = threading.Lock()
 
 
@@ -72,16 +76,35 @@ class DatabaseFout(Exception):
     pass
 
 
+def camera_mag_melden(adres: str) -> bool:
+    """Deze computer, of een camera-laptop uit CAMERA_LAPTOPS (bijv. de uitrit)."""
+    if adres.startswith("::ffff:"):
+        adres = adres[7:]
+    return adres in ("127.0.0.1", "::1") or adres in config.CAMERA_LAPTOPS
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
+
 class _Handler(BaseHTTPRequestHandler):
     server_version = "GroeneWeide"
+    protocol_version = "HTTP/1.1"
 
-    # --- helpers ---
     def _stuur(self, status: int, data: bytes, soort: str, cache: bool = False) -> None:
         self.send_response(status)
         self.send_header("Content-Type", soort)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "max-age=300" if cache else "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if self.command == "POST":
+            self.send_header("Connection", "close")
+            self.close_connection = True
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
@@ -108,7 +131,7 @@ class _Handler(BaseHTTPRequestHandler):
         return kop.startswith("Bearer ") and _sessie_geldig(kop[7:].strip())
 
     def _van_deze_computer(self) -> bool:
-        return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+        return camera_mag_melden(self.client_address[0])
 
     def _database(self, functie):
         """Voert functie(conn) uit; database onbereikbaar -> 503 met nette melding."""
@@ -117,16 +140,15 @@ class _Handler(BaseHTTPRequestHandler):
                 return functie(conn)
         except (reserveringen.Ongeldig, reserveringen.Vol):
             raise
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             print(f"Databasefout: {e}", file=sys.stderr)
             self._json(503, {"fout": "De database is niet bereikbaar. Probeer het later opnieuw."})
             raise DatabaseFout from e
 
-    # --- GET ---
-    def do_HEAD(self):  # noqa: N802
+    def do_HEAD(self):
         self.do_GET()
 
-    def do_GET(self):  # noqa: N802 (naam is vastgelegd door http.server)
+    def do_GET(self):
         url = urlparse(self.path)
         query = parse_qs(url.query)
         try:
@@ -147,6 +169,18 @@ class _Handler(BaseHTTPRequestHandler):
                 lijst = self._database(lambda conn: reserveringen.passages(conn, dag))
                 return self._json(200, {"datum": dag.isoformat(), "passages": lijst,
                                         "camera": camera_status.overzicht()})
+            if url.path == "/api/beheer/uitrijden":
+                if not self._ingelogd():
+                    return self._json(401, {"fout": "Log opnieuw in."})
+                try:
+                    dag = date.fromisoformat(query.get("datum", [""])[0])
+                except ValueError:
+                    dag = date.today()
+                return self._json(200, self._database(lambda conn: reserveringen.uitrijoverzicht(conn, dag)))
+            if url.path == "/api/beheer/toegang":
+                if not self._ingelogd():
+                    return self._json(401, {"fout": "Log opnieuw in."})
+                return self._json(200, {"toegang": self._database(toegang.lijst)})
             if url.path.startswith("/api/"):
                 return self._json(404, {"fout": "Onbekend adres."})
             return self._bestand(url.path)
@@ -173,8 +207,7 @@ class _Handler(BaseHTTPRequestHandler):
             soort += "; charset=utf-8"
         self._stuur(200, bestand.read_bytes(), soort, cache=bestand.suffix in (".jpg", ".png", ".svg"))
 
-    # --- POST ---
-    def do_POST(self):  # noqa: N802
+    def do_POST(self):
         url = urlparse(self.path)
         try:
             if url.path == "/api/reserveringen":
@@ -186,6 +219,10 @@ class _Handler(BaseHTTPRequestHandler):
                 with _sessies_slot:
                     _sessies.pop(kop[7:].strip(), None)
                 return self._json(200, {"ok": True})
+            if url.path in ("/api/beheer/toegang", "/api/beheer/toegang/verwijder"):
+                if not self._ingelogd():
+                    return self._json(401, {"fout": "Log opnieuw in."})
+                return self._toegang(url.path.endswith("/verwijder"))
             if url.path == "/api/camera":
                 if not self._van_deze_computer():
                     return self._json(403, {"fout": "Alleen de camera op deze computer mag dit."})
@@ -212,6 +249,32 @@ class _Handler(BaseHTTPRequestHandler):
         print(f"Nieuwe reservering {bevestiging['nummer']}: {r.aankomst} t/m {r.vertrek}")
         self._json(201, bevestiging)
 
+    def _toegang(self, verwijderen: bool) -> None:
+        invoer = self._lees_json()
+        if invoer is None:
+            return self._json(400, {"fout": "Ongeldige invoer."})
+        try:
+            nummer = int(invoer["id"]) if invoer.get("id") not in (None, "") else None
+        except (TypeError, ValueError):
+            return self._json(400, {"fout": "Ongeldig nummer."})
+        if verwijderen:
+            if nummer is None:
+                return self._json(400, {"fout": "Ongeldig nummer."})
+            if not self._database(lambda conn: toegang.verwijder(conn, nummer)):
+                return self._json(404, {"fout": "Deze toegang bestaat niet meer."})
+            return self._json(200, {"ok": True})
+        try:
+            t = toegang.controleer(invoer)
+            if nummer is None:
+                nummer = self._database(lambda conn: toegang.voeg_toe(conn, t))
+                return self._json(201, {"id": nummer})
+            gelukt = self._database(lambda conn: toegang.wijzig(conn, nummer, t))
+        except reserveringen.Ongeldig as e:
+            return self._json(400, {"fout": "Controleer de rood gemarkeerde velden.", "fouten": e.velden})
+        if not gelukt:
+            return self._json(404, {"fout": "Deze toegang bestaat niet meer."})
+        self._json(200, {"id": nummer})
+
     def _login(self) -> None:
         invoer = self._lees_json() or {}
         gebruiker = str(invoer.get("gebruiker") or "").strip().lower()
@@ -219,11 +282,11 @@ class _Handler(BaseHTTPRequestHandler):
         goed_gebruiker = _klopt(gebruiker, config.BEHEER_GEBRUIKER.lower())
         goed_wachtwoord = _klopt(wachtwoord, config.BEHEER_WACHTWOORD)
         if not (goed_gebruiker and goed_wachtwoord):
-            time.sleep(0.5)  # raden vertragen
+            time.sleep(0.5)
             return self._json(401, {"fout": "Onjuiste gebruikersnaam of wachtwoord."})
         self._json(200, {"token": _nieuwe_sessie()})
 
-    def log_message(self, *args):  # geen regel per bezoek in de terminal
+    def log_message(self, *args):
         pass
 
 
@@ -240,12 +303,12 @@ def main(argv: list[str] | None = None) -> int:
             cur.execute("SELECT COUNT(*) AS n FROM verblijven")
             print(f"Database '{config.DB_NAME}' op {config.DB_HOST}:{config.DB_PORT} bereikbaar "
                   f"({cur.fetchone()['n']} verblijven).")
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"Let op: database niet bereikbaar ({e}).\n"
               "De website start wel, maar reserveren en beheer werken pas als de database draait.",
               file=sys.stderr)
 
-    server = ThreadingHTTPServer((args.host, args.poort), _Handler)
+    server = _Server((args.host, args.poort), _Handler)
     adres = f"http://localhost:{args.poort}"
     print(f"Website draait op {adres}  (beheer: {adres}/admin.html, stoppen: Ctrl + C)", flush=True)
     if not args.geen_browser:

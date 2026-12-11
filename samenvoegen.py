@@ -34,7 +34,7 @@ def _klassenamen(dataset: Path) -> list[str]:
 def _naar_rechthoek(waarden: list[float]) -> tuple[float, float, float, float]:
     """Labelregel (zonder klasse) -> cx, cy, w, h. Ondersteunt box en polygoon."""
     if len(waarden) == 4:
-        return tuple(waarden)  # type: ignore[return-value]
+        return tuple(waarden)
     xs, ys = waarden[0::2], waarden[1::2]
     x1, x2, y1, y2 = min(xs), max(xs), min(ys), max(ys)
     return (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1

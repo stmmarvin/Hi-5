@@ -11,15 +11,10 @@ import itertools
 import re
 from dataclasses import dataclass
 
-# Formaten na normalisatie (alleen A-Z en 0-9). Uitbreiden voor meer landen.
 PATRONEN: dict[str, list[str]] = {
-    # België: 1-ABC-123 (sinds 2008, ook 0-ABC-123 en 9-AB-123 reeksen), ouder ABC-123 en 123-ABC
     "B": [r"[0-9][A-Z]{2,3}[0-9]{3}", r"[A-Z]{3}[0-9]{3}", r"[0-9]{3}[A-Z]{3}"],
-    # Duitsland: stadscode (1-3) + 1-2 letters + 1-4 cijfers, optioneel E/H, max 8 tekens
     "D": [r"(?=[A-Z0-9]{3,9}$)[A-Z]{2,5}[1-9][0-9]{0,3}[EH]?"],
-    # Frankrijk: AB-123-CD (SIV, sinds 2009) en ouder 1234-AB-56 (FNI)
     "F": [r"[A-Z]{2}[0-9]{3}[A-Z]{2}", r"[0-9]{1,4}[A-Z]{1,3}[0-9]{2}"],
-    # Nederland: gangbare sidecodes
     "NL": [
         r"[A-Z]{2}[0-9]{4}", r"[0-9]{4}[A-Z]{2}", r"[0-9]{2}[A-Z]{2}[0-9]{2}",
         r"[A-Z]{2}[0-9]{2}[A-Z]{2}", r"[A-Z]{4}[0-9]{2}", r"[0-9]{2}[A-Z]{4}",
@@ -30,30 +25,26 @@ PATRONEN: dict[str, list[str]] = {
 }
 _GECOMPILEERD = {land: [re.compile(p) for p in ps] for land, ps in PATRONEN.items()}
 
-# Land onbekend (geen strook gelezen, past in geen formaat, bijv. een wenskenteken).
 ONBEKEND_LAND = "?"
 
-# Landcodes die op de EU-strook kunnen staan. Landen zonder patroon hierboven
-# worden geaccepteerd zonder formaatcontrole (alleen als de strook gelezen is).
 BEKENDE_LANDCODES = {
     "A", "B", "BG", "CH", "CZ", "D", "DK", "E", "EST", "F", "FIN", "GB", "GR", "H",
     "HR", "I", "IRL", "L", "LT", "LV", "M", "NL", "P", "PL", "RO", "S", "SK", "SLO",
     "UK",
 }
 
-# Tekens die OCR vaak verwisselt.
 VERWISSELBAAR = {
     "0": "O", "O": "0", "1": "I", "I": "1", "8": "B", "B": "8",
     "5": "S", "S": "5", "2": "Z", "Z": "2", "6": "G", "G": "6",
 }
-MAX_ONZEKERE_POSITIES = 8  # 2^8 = 256 varianten maximaal
+MAX_ONZEKERE_POSITIES = 8
 
 
 @dataclass(frozen=True)
 class Kandidaat:
     kenteken: str
     landcode: str
-    aanpassingen: int  # aantal verwisselde tekens t.o.v. de OCR-tekst
+    aanpassingen: int
 
 
 def normaliseer(tekst: str | None) -> str:
@@ -106,8 +97,6 @@ def kandidaten(ocr_tekst: str, band_code: str | None = None) -> list[Kandidaat]:
     """
     if not ocr_tekst:
         return []
-    # Kenteken-tekens zijn hoofdletters; kleine letters zijn meestal ruis
-    # (bijv. het ronde keurmerk dat als 'o' gelezen wordt). Probeer beide.
     teksten = list(dict.fromkeys(t for t in (
         normaliseer(re.sub(r"[a-z]", "", ocr_tekst)), normaliseer(ocr_tekst)) if t))
     if not teksten:

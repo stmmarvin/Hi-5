@@ -30,7 +30,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Kan afbeelding niet openen: {args.afbeelding}", file=sys.stderr)
         return 2
 
-    laad_modellen()  # telt niet mee in de verwerkingstijd
+    laad_modellen()
 
     start = time.perf_counter()
     lezing = lees_kenteken(img)
@@ -42,7 +42,6 @@ def main(argv: list[str] | None = None) -> int:
         if not args.niet_loggen:
             log_camerareg(conn, besluit, datetime.now())
 
-    # Landcode van de kandidaat die bij de reservering hoort (anders de eerste).
     r = besluit.reservering
     beste = next((k for k in lezing.kandidaten if r and k.kenteken == r.kenteken), None) \
         or (lezing.kandidaten[0] if lezing.kandidaten else None)

@@ -28,7 +28,6 @@ def main() -> None:
     args = p.parse_args()
 
     if args.hervat:
-        # Gaat verder waar de training stopte, met dezelfde instellingen als toen.
         model = YOLO(args.hervat)
         model.train(resume=True)
     else:
