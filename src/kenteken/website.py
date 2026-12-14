@@ -22,6 +22,10 @@ API (JSON):
     POST /api/beheer/toegang                (ingelogd) toevoegen, of wijzigen als er een id bij zit
     POST /api/beheer/toegang/verwijder      (ingelogd) {id}
     POST /api/camera                        alleen vanaf deze computer (kenteken.camera)
+    POST /api/intercom                      
+    GET /api/intercom/<id>
+    GET /api/beheer/intercom
+    POST /api/beheer/intercom/<id>
 """
 from __future__ import annotations
 
@@ -41,6 +45,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from kenteken import config, reserveringen, toegang
 from kenteken.database import verbinding
+from kenteken.intercom import Intercom, TeVeelOproepen
 from kenteken.live import CameraStatus
 
 WEBSITE_MAP = Path(__file__).resolve().parents[2] / "website"
@@ -48,6 +53,7 @@ MAX_BODY = 20_000
 SESSIE_DUUR_S = 12 * 3600
 
 camera_status = CameraStatus()
+intercom = Intercom()
 _sessies: dict[str, float] = {}
 _sessies_slot = threading.Lock()
 
@@ -174,6 +180,16 @@ class _Handler(BaseHTTPRequestHandler):
                 if not self._ingelogd():
                     return self._json(401, {"fout": "Log opnieuw in."})
                 return self._json(200, {"toegang": self._database(toegang.lijst)})
+            if url.path == "/api/beheer/intercom":                      
+                # Los van de database: de intercom moet ook werken als die plat ligt.
+                if not self._ingelogd():
+                    return self._json(401, {"fout": "Log opnieuw in."})
+                return self._json(200, {"oproepen": intercom.overzicht()})
+            if url.path.startswith("/api/intercom/"):                    
+                oproep = intercom.status(url.path.removeprefix("/api/intercom/"))
+                if oproep is None:
+                    return self._json(404, {"fout": "Oproep niet gevonden."})
+                return self._json(200, oproep)
             if url.path.startswith("/api/"):
                 return self._json(404, {"fout": "Onbekend adres."})
             return self._bestand(url.path)
@@ -216,6 +232,12 @@ class _Handler(BaseHTTPRequestHandler):
                 if not self._ingelogd():
                     return self._json(401, {"fout": "Log opnieuw in."})
                 return self._toegang(url.path.endswith("/verwijder"))
+            if url.path == "/api/intercom":
+                return self._bel_intercom()
+            if url.path.startswith("/api/beheer/intercom/"):
+                if not self._ingelogd():
+                    return self._json(401, {"fout": "Log opnieuw in."})
+                return self._beantwoord_intercom(url.path.removeprefix("/api/beheer/intercom/"))
             if url.path == "/api/camera":
                 if not self._van_deze_computer():
                     return self._json(403, {"fout": "Alleen de camera op deze computer mag dit."})
@@ -267,7 +289,24 @@ class _Handler(BaseHTTPRequestHandler):
         if not gelukt:
             return self._json(404, {"fout": "Deze toegang bestaat niet meer."})
         self._json(200, {"id": nummer})
+    def _bel_intercom(self) -> None:
+        try:
+            oproep = intercom.bel()
+        except TeVeelOproepen as e:
+            return self._json(429, {"fout": str(e)})
+        print(f"[{oproep['tijd'][11:]}] Intercom: gast bij de slagboom belt de receptie", flush=True)
+        self._json(201, oproep)
 
+    def _beantwoord_intercom(self, id_: str) -> None:
+        actie = str((self._lees_json() or {}).get("actie") or "")
+        try:
+            oproep = intercom.beantwoord(id_, actie)
+        except ValueError as e:
+            return self._json(400, {"fout": str(e)})
+        if oproep is None:
+            return self._json(404, {"fout": "Deze oproep bestaat niet meer."})
+        print(f"[{time.strftime('%H:%M:%S')}] Intercom: receptie -> {oproep['status']}", flush=True)
+        self._json(200, oproep)
     def _login(self) -> None:
         invoer = self._lees_json() or {}
         gebruiker = str(invoer.get("gebruiker") or "").strip().lower()

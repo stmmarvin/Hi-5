@@ -151,3 +151,39 @@ def test_uitrit_camera_apart_zichtbaar(server):
     camera = _json(server, "/api/beheer/slagboom", token=token)[1]["camera"]
     assert camera["cameras"]["uit"]["aan"] is True and camera["cameras"]["in"]["aan"] is False
     assert camera["meldingen"][0]["richting"] == "uit"
+
+def test_intercom_belt_receptie_en_receptie_opent(server, monkeypatch):
+    monkeypatch.setattr(website, "intercom", website.Intercom())
+    status, oproep = _json(server, "/api/intercom", data={}, methode="POST")
+    assert status == 201 and oproep["status"] == "wacht"
+    assert _json(server, f"/api/intercom/{oproep['id']}")[1]["status"] == "wacht"
+
+
+    # Zonder inloggen mag niemand de slagboom openen.
+    assert _json(server, f"/api/beheer/intercom/{oproep['id']}", data={"actie": "open"})[0] == 401
+    assert _json(server, "/api/beheer/intercom")[0] == 401
+
+    token = _json(server, "/api/login", data={"gebruiker": "bert", "wachtwoord": "geheim"})[1]["token"]
+    status, inhoud = _json(server, "/api/beheer/intercom", token=token)
+    assert status == 200 and inhoud["oproepen"][0]["id"] == oproep["id"]
+    status, inhoud = _json(server, f"/api/beheer/intercom/{oproep['id']}", data={"actie": "open"}, token=token)
+    assert status == 200 and inhoud["status"] == "open"
+    assert _json(server, f"/api/intercom/{oproep['id']}")[1]["status"] == "open"
+
+def test_intercom_werkt_zonder_database(server, monkeypatch):
+    @contextmanager
+    def kapot():
+        raise ConnectionError("geen database")
+        yield # pragma: no cover
+
+    monkeypatch.setattr(website, "verbinding", kapot)
+    monkeypatch.setattr(website, "intercom", website.Intercom())
+    status, oproep = _json(server, "/api/intercom", data={}, methode="POST")
+    assert status == 201
+    token = _json(server, "/api/login", data={"gebruiker": "bert", "wachtwoord": "geheim"})[1]["token"]
+    assert _json(server, "/api/beheer/intercom", token=token)[1]["oproepen"][0]["id"] == oproep["id"]    
+
+def test_intercom_onbekende_oproep(server):
+    assert _json(server, "/api/intercom/bestaat-niet"[0] == 404)
+
+    assert _json(server, "/api/beheer/intercom", token=token)[1]["oproepen"][0]["id"] == oproep["id"]
