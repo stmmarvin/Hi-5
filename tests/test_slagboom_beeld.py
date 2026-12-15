@@ -33,9 +33,8 @@ def test_tekenen_dicht_en_open():
     teken_slagboom(klein, 90)  # te klein: niets tekenen, geen fout
 
 
-def test_camera_opent_slagboom_bij_uitrit():
+def test_camera_opent_slagboom_bij_uitrit_niet_zonder_kenteken():
     from kenteken import camera
     h = camera.Herkenner(lambda f: None, "camera 1", 3, None, False, uitrit=True)
     h._intercom("kenteken niet herkend")
-    import time
-    assert h.slagboom._open_tot is not None and h.slagboom._open_tot > time.monotonic()
+    assert h.slagboom._open_tot is None
