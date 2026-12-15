@@ -7,6 +7,7 @@ niet bij de webcam). De database mag wel in Docker draaien.
     python -m kenteken.camera --camera 0         camera 0 gebruiken
     python -m kenteken.camera --camera rtsp://gebruiker:wachtwoord@192.168.1.20/stream
     python -m kenteken.camera --richting uit     camera bij de uitrit (slagboom gaat altijd open)
+    python -m kenteken.camera --camera ir        infraroodcamera van de laptop (Windows Hello)
 
 Beeld en AI lopen los van elkaar: het beeld blijft soepel, ook op een trage
 computer. De AI neemt steeds het nieuwste beeld.
@@ -105,6 +106,7 @@ class Herkenner:
         self.stemmer = Stemmer(nodig=stemmen)
         self.resultaat: tuple[str, tuple, float] | None = None  # (tekst, kleur, tonen tot)
         self.lezing: Lezing | None = None  # laatste lezing, om te tekenen
+        self.nacht = False  # beeld was donker en is opgehelderd
         self.eerste_detectie: float | None = None
         self.leestijden: deque[float] = deque(maxlen=10)
         self._laatst_gezien = 0.0
@@ -149,6 +151,7 @@ class Herkenner:
     def verwerk(self, frame, tijd: float) -> None:
         begin = time.monotonic()
         lezing = self.lees(frame)
+        self.nacht = lezing.nacht
         self.lezing = lezing if lezing.gevonden else None
         if not lezing.gevonden:
             if tijd - self._laatst_gezien > GEEN_KENTEKEN_RESET_S:
@@ -225,7 +228,7 @@ class Herkenner:
                 stop.wait(0.5)
 
 
-def _teken(frame, herkenner: Herkenner, vers: bool, fps: float):
+def _teken(frame, herkenner: Herkenner, vers: bool, fps: float, ir: bool = False):
     beeld = frame.copy()
     lezing, r, bezig = herkenner.lezing, herkenner.resultaat, herkenner.eerste_detectie is not None
     if vers and lezing is not None:
@@ -242,12 +245,22 @@ def _teken(frame, herkenner: Herkenner, vers: bool, fps: float):
         _balk(beeld, "Kenteken lezen...", GEEL)
     else:
         _balk(beeld, "Wachten op auto...", GRIJS)
-    cv2.putText(beeld, f"{fps:.0f} beelden/s", (15, beeld.shape[0] - 15),
+    nacht = "  |  INFRAROOD" if ir else "  |  NACHTSTAND" if herkenner.nacht else ""
+    cv2.putText(beeld, f"{fps:.0f} beelden/s{nacht}", (15, beeld.shape[0] - 15),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.6, WIT, 1, cv2.LINE_AA)
     return beeld
 
 
 def _geen_camera(bron: str) -> None:
+    if videobron.is_ir(bron):
+        from kenteken.ir_camera import beschikbaar
+        if not beschikbaar():
+            print("De infraroodcamera kan alleen op Windows, met de winrt-pakketten. "
+                  "Installeer: pip install -r requirements.txt", file=sys.stderr)
+            return
+        print("De infraroodcamera kan niet geopend worden. Sluit Windows Hello / de Camera-app "
+              "en kijk of de laptop een IR-camera heeft (Apparaatbeheer > Camera's).", file=sys.stderr)
+        return
     naam = f"Camera '{bron}'" if bron.isdigit() else "De IP-camera"  # het adres bevat een wachtwoord
     print(f"{naam} kan niet geopend worden. Controleer:\n"
           "  1. Is de camera open in een ander programma (Teams, Zoom, tweede camera-venster)? Sluit dat.\n"
@@ -284,7 +297,8 @@ def _toon_beeld(bron, herkenner: Herkenner, hartslag) -> None:
                 tijden.append(nu)
                 vorige = nummer
             fps = (len(tijden) - 1) / (tijden[-1] - tijden[0]) if len(tijden) > 1 else 0.0
-            cv2.imshow(VENSTER, _teken(frame, herkenner, vers, fps))
+            ir = videobron.is_ir_bron(bron)
+            cv2.imshow(VENSTER, _teken(frame, herkenner, vers, fps, ir))
             getekend, getoond = nu, True
         if getoond:
             toets = cv2.waitKey(10) & 0xFF
@@ -297,7 +311,7 @@ def _toon_beeld(bron, herkenner: Herkenner, hartslag) -> None:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Live kentekenherkenning met een camera.")
     p.add_argument("--camera", default=None,
-                   help=f"cameranummer (0, 1, 2 ...) of adres (rtsp://...). Standaard uit .env: "
+                   help=f"cameranummer (0, 1, 2 ...), ir (infraroodcamera laptop) of adres (rtsp://...). Standaard uit .env: "
                         f"CAMERA={config.CAMERA} (ingang), CAMERA_UITRIT={config.CAMERA_UITRIT} (uitrit)")
     p.add_argument("--lijst", action="store_true", help="toon welke camera's er zijn")
     p.add_argument("--richting", choices=["in", "uit"], default=config.CAMERA_RICHTING,
@@ -314,12 +328,18 @@ def main(argv: list[str] | None = None) -> int:
         args.camera = config.CAMERA_UITRIT if uitrit else config.CAMERA
     camera = str(args.camera).strip()
     print("Camera openen...", flush=True)
-    bron, meting = videobron.Videobron.van(camera)
+    bron, meting = videobron.van(camera, config.CAMERA_IR, config.IR_AAN_ONDER, config.IR_UIT_BOVEN)
     if bron is None:
         _geen_camera(camera)
         return 2
     print(f"Camera: {meting.breedte}x{meting.hoogte}, {meting.fps:.0f} beelden/s", flush=True)
-    if meting.zwart:
+    if isinstance(bron, videobron.AutoIr):
+        print("Infraroodcamera gevonden: gaat vanzelf aan als het donker is "
+              f"(helderheid onder {config.IR_AAN_ONDER:.0f}) en weer uit als het licht is.", flush=True)
+    elif videobron.is_ir(camera):
+        print("Infraroodcamera: alleen beelden met het IR-lampje aan worden gebruikt. "
+              "Bereik ongeveer 1 meter (bedoeld voor Windows Hello).", flush=True)
+    elif meting.zwart:
         print("Let op: het beeld is ZWART. Meestal gebruikt een ander programma de camera "
               "(Teams, Zoom, tweede camera-venster) of zit het klepje dicht.", file=sys.stderr)
     elif meting.fps < videobron.MIN_FPS:
@@ -327,7 +347,7 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
 
     # Geen camera-adres meesturen: bij een IP-camera staat daar het wachtwoord in.
-    naam = f"camera {camera}" if camera.isdigit() else "IP-camera"
+    naam = "IR-camera" if videobron.is_ir(camera) else f"camera {camera}" if camera.isdigit() else "IP-camera"
     hartslag = live.Hartslag(naam, args.richting)
     ai = AiProces()
     herkenner = Herkenner(ai.lees, naam, args.stemmen, args.datum, not args.niet_loggen, uitrit)

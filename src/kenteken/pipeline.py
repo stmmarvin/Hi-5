@@ -8,7 +8,7 @@ import numpy as np
 
 from kenteken import config, detectie, ocr
 from kenteken.landcode import Kandidaat, kandidaten
-from kenteken.voorbewerking import snijd_uit, splits_blauwe_stroken, verbeter_voor_ocr
+from kenteken.voorbewerking import helderheid, snijd_uit, splits_blauwe_stroken, verbeter_voor_ocr, verhelder
 
 
 @dataclass
@@ -21,6 +21,7 @@ class Lezing:
     kandidaten: list[Kandidaat] = field(default_factory=list)
     verwerkingstijd_s: float = 0.0
     box: tuple[int, int, int, int] | None = None
+    nacht: bool = False
 
 
 def laad_modellen() -> None:
@@ -36,10 +37,20 @@ def laad_modellen() -> None:
 
 def lees_kenteken(img: np.ndarray) -> Lezing:
     start = time.perf_counter()
+    nacht = helderheid(img) < config.DONKER_DREMPEL
     detecties = detectie.detecteer(img)
     platen = [d for d in detecties if detectie.is_kenteken(d)]
+    if not platen and nacht:
+        # Nachtstand: niets gevonden in het donkere beeld? Opgehelderd nog een keer proberen.
+        # (Niet altijd: het model vindt kentekens in het donker vaak zelf al, en ophelderen
+        # maakt het beeld korrelig.)
+        licht = verhelder(img)
+        detecties = detectie.detecteer(licht)
+        platen = [d for d in detecties if detectie.is_kenteken(d)]
+        if platen:
+            img = licht
     if not platen:
-        return Lezing(False, verwerkingstijd_s=time.perf_counter() - start)
+        return Lezing(False, verwerkingstijd_s=time.perf_counter() - start, nacht=nacht)
 
     plaat = max(platen, key=lambda d: d.conf)
     kern, band = splits_blauwe_stroken(snijd_uit(img, plaat.box))
@@ -52,7 +63,7 @@ def lees_kenteken(img: np.ndarray) -> Lezing:
     if band_code is None:
         band_code = ocr.lees_landcode(band)
 
-    tekst, score = ocr.lees_kenteken_tekst(verbeter_voor_ocr(kern), config.MIN_BETROUWBAARHEID)
+    tekst, score = ocr.lees_kenteken_tekst(verbeter_voor_ocr(kern, nacht=nacht), config.MIN_BETROUWBAARHEID)
     return Lezing(
         gevonden=True,
         ocr_tekst=tekst,
@@ -62,4 +73,5 @@ def lees_kenteken(img: np.ndarray) -> Lezing:
         kandidaten=kandidaten(tekst, band_code),
         verwerkingstijd_s=time.perf_counter() - start,
         box=plaat.box,
+        nacht=nacht,
     )
