@@ -66,7 +66,7 @@ services:
       MYSQL_PASSWORD: ${DB_PASSWORD:-}
       TZ: ${TZ:-Europe/Amsterdam}
     ports:
-      - "${DB_POORT_HOST:-3307}:3306"
+      - "${DB_POORT_HOST:-3306}:3306"
     volumes:
       - test_mysql:/var/lib/mysql
       - ./database:/docker-entrypoint-initdb.d:ro
