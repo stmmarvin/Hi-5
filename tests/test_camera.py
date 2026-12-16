@@ -226,13 +226,14 @@ def test_docker_gateway():
     assert gateway(kop + "eth0\t000012AC\t00000000\t0001\n") is None
 
 
-def test_uitrit_gaat_altijd_open_ook_als_niet_herkend(monkeypatch):
+def test_uitrit_dicht_als_niet_herkend(monkeypatch):
     meldingen = []
     monkeypatch.setattr(camera.live, "meld", lambda bericht, **k: meldingen.append(bericht))
     h = camera.Herkenner(lambda f: None, "camera 1", 3, None, False, uitrit=True)
     h._intercom("kenteken niet herkend")
-    assert meldingen[-1]["resultaat"] == "OPEN" and meldingen[-1]["richting"] == "uit"
-    assert h.resultaat[0].startswith("UITRIT OPEN")
+    assert meldingen[-1]["resultaat"] == "INTERCOM" and meldingen[-1]["richting"] == "uit"
+    assert h.resultaat[0].startswith("INTERCOM")
+    assert h.slagboom._open_tot is None
 
 
 def test_ir_bron_herkend():

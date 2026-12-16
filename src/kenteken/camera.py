@@ -6,7 +6,7 @@ niet bij de webcam). De database mag wel in Docker draaien.
     python -m kenteken.camera --lijst            welke camera's zijn er?
     python -m kenteken.camera --camera 0         camera 0 gebruiken
     python -m kenteken.camera --camera rtsp://gebruiker:wachtwoord@192.168.1.20/stream
-    python -m kenteken.camera --richting uit     camera bij de uitrit (slagboom gaat altijd open)
+    python -m kenteken.camera --richting uit     camera bij de uitrit (alleen open met reservering)
     python -m kenteken.camera --camera ir        infraroodcamera van de laptop (Windows Hello)
 
 Beeld en AI lopen los van elkaar: het beeld blijft soepel, ook op een trage
@@ -33,6 +33,7 @@ from kenteken.ai_proces import AiProces
 from kenteken.beslissing import Besluit, Resultaat, beslis, beslis_toegang, beslis_uitrit
 from kenteken.database import log_camerareg, verbinding, zoek_reserveringen
 from kenteken.pipeline import Lezing
+from kenteken.slagboom_beeld import SlagboomAnimatie, teken_slagboom
 from kenteken.stemmen import Stemmer
 
 VENSTER = "Slagboom - kentekenherkenning (Q = stoppen)"
@@ -72,7 +73,8 @@ def _teken_lezing(frame, lezing: Lezing) -> None:
 
 def _beslis_en_log(lezing: Lezing, vandaag: date, loggen: bool, uitrit: bool = False) -> Besluit:
     """Ingang: gast met reservering of kenteken op de toegangslijst (medewerkers) -> open.
-    Uitrit: altijd open; bij een gast wordt het vertrek ('B') vastgelegd."""
+    Uitrit: alleen open voor een gast met reservering of de toegangslijst; bij een gast
+    wordt het vertrek ('B') vastgelegd."""
     regels = beslis_uitrit if uitrit else beslis
     gebeurtenis = config.GEBEURTENIS_VERTREK if uitrit else config.GEBEURTENIS_AANKOMST
     moment = datetime.combine(vandaag, datetime.now().time())
@@ -110,6 +112,7 @@ class Herkenner:
         self.leestijden: deque[float] = deque(maxlen=10)
         self._laatst_gezien = 0.0
         self._recent: dict = {}  # (kenteken, land) -> tijdstip verwerkt
+        self.slagboom = SlagboomAnimatie()  # getekende slagboom in het beeld
 
     def max_tijd(self) -> float:
         """Normaal 3 s. Op een trage computer passen de nodige lezingen daar niet in;
@@ -128,20 +131,16 @@ class Herkenner:
         self.stemmer.reset()
         self.eerste_detectie = None
 
-    def _toon(self, tekst: str, kleur) -> None:
+    def _toon(self, tekst: str, kleur, slagboom_open: bool = False) -> None:
         self.resultaat = (tekst, kleur, time.monotonic() + TOON_RESULTAAT_S)
+        if slagboom_open:
+            self.slagboom.open(time.monotonic(), TOON_RESULTAAT_S)
 
     def _intercom(self, reden: str) -> None:
-        if self.uitrit:  # bij de uitrit wordt niemand opgesloten
-            self._toon(f"UITRIT OPEN - {reden}", GROEN)
-            print(f"[{datetime.now():%H:%M:%S}] {reden} -> OPEN (uitrit)", flush=True)
-            live.meld({"soort": "besluit", "bron": self.bron_naam, "richting": "uit",
-                       "resultaat": "OPEN", "reden": reden})
-        else:
-            self._toon(f"INTERCOM - {reden}", ROOD)
-            print(f"[{datetime.now():%H:%M:%S}] {reden} -> INTERCOM", flush=True)
-            live.meld({"soort": "besluit", "bron": self.bron_naam, "richting": "in",
-                       "resultaat": "INTERCOM", "reden": reden})
+        self._toon(f"INTERCOM - {reden}", ROOD)
+        print(f"[{datetime.now():%H:%M:%S}] {reden} -> INTERCOM", flush=True)
+        live.meld({"soort": "besluit", "bron": self.bron_naam, "richting": self.richting,
+                   "resultaat": "INTERCOM", "reden": reden})
         self._klaar()
 
     def verwerk(self, frame, tijd: float) -> None:
@@ -181,11 +180,11 @@ class Herkenner:
         verstreken = time.monotonic() - (self.eerste_detectie or tijd)
         self._recent[akkoord] = tijd
         kenteken = f"{akkoord[0]} ({akkoord[1]})"
-        if self.uitrit:
-            self._toon(f"UITRIT OPEN - {kenteken}: {besluit.naam or besluit.reden}", GROEN)
+        if self.uitrit and besluit.resultaat is Resultaat.OPEN:
+            self._toon(f"UITRIT OPEN - {kenteken}: {besluit.naam or besluit.reden}", GROEN, slagboom_open=True)
         elif besluit.resultaat is Resultaat.OPEN:
             wie = f": {besluit.naam} ({besluit.reden})" if besluit.toegang else ""
-            self._toon(f"SLAGBOOM OPEN - {kenteken}{wie}", GROEN)
+            self._toon(f"SLAGBOOM OPEN - {kenteken}{wie}", GROEN, slagboom_open=True)
         else:
             self._toon(f"INTERCOM - {kenteken}: {besluit.reden}", ROOD)
         print(f"[{datetime.now():%H:%M:%S}] {kenteken} -> {besluit.resultaat.value} "
@@ -198,7 +197,7 @@ class Herkenner:
             "resultaat": besluit.resultaat.value, "reden": besluit.reden,
             "kenteken": akkoord[0], "land": akkoord[1],
             "naam": besluit.naam
-            if besluit.toegang or self.uitrit or besluit.resultaat is Resultaat.OPEN else "",
+            if besluit.toegang or besluit.resultaat is Resultaat.OPEN else "",
         })
         self._klaar()
 
@@ -232,6 +231,7 @@ def _teken(frame, herkenner: Herkenner, vers: bool, fps: float, ir: bool = False
     if beeld.shape[1] > TOON_BREEDTE:
         hoogte = round(beeld.shape[0] * TOON_BREEDTE / beeld.shape[1])
         beeld = cv2.resize(beeld, (TOON_BREEDTE, hoogte), interpolation=cv2.INTER_AREA)
+    teken_slagboom(beeld, herkenner.slagboom.hoek(time.monotonic()))
     if not vers:
         _balk(beeld, "GEEN BEELD - opnieuw verbinden...", ROOD)
     elif r is not None and time.monotonic() < r[2]:
@@ -310,7 +310,7 @@ def main(argv: list[str] | None = None) -> int:
                         f"CAMERA={config.CAMERA} (ingang), CAMERA_UITRIT={config.CAMERA_UITRIT} (uitrit)")
     p.add_argument("--lijst", action="store_true", help="toon welke camera's er zijn")
     p.add_argument("--richting", choices=["in", "uit"], default=config.CAMERA_RICHTING,
-                   help="in = ingang (standaard), uit = uitrit: slagboom gaat altijd open en vertrek wordt vastgelegd")
+                   help="in = ingang (standaard), uit = uitrit: alleen open met reservering, vertrek wordt vastgelegd")
     p.add_argument("--stemmen", type=int, default=3, help="hoe vaak dezelfde lezing nodig is (standaard 3)")
     p.add_argument("--datum", type=date.fromisoformat, default=None, help="simuleer een andere datum")
     p.add_argument("--niet-loggen", action="store_true", help="niet opslaan in camerareg")

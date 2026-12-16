@@ -151,3 +151,13 @@ def test_uitrit_camera_apart_zichtbaar(server):
     camera = _json(server, "/api/beheer/slagboom", token=token)[1]["camera"]
     assert camera["cameras"]["uit"]["aan"] is True and camera["cameras"]["in"]["aan"] is False
     assert camera["meldingen"][0]["richting"] == "uit"
+
+
+def test_alleen_bekende_camera_laptops_mogen_melden(monkeypatch):
+    from kenteken import config
+    monkeypatch.setattr(config, "CAMERA_LAPTOPS", ["192.168.1.23"])
+    assert website.camera_mag_melden("127.0.0.1")
+    assert website.camera_mag_melden("::ffff:127.0.0.1")
+    assert website.camera_mag_melden("192.168.1.23")
+    assert website.camera_mag_melden("::ffff:192.168.1.23")
+    assert not website.camera_mag_melden("192.168.1.99")

@@ -112,13 +112,14 @@ def beslis_uitrit(
     vandaag: date,
     drempel: float,
 ) -> Besluit:
-    """Uitrit: de slagboom gaat altijd open, niemand wordt opgesloten.
+    """Uitrit: de slagboom gaat alleen open voor een kenteken met een reservering.
 
     Herkent de camera een gast, dan hoort die reservering bij het besluit,
-    zodat het vertrek ('B') in camerareg vastgelegd kan worden.
+    zodat het vertrek ('B') in camerareg vastgelegd kan worden. Onbekend of
+    twijfel -> INTERCOM (medewerkers op de toegangslijst regelt camera.py).
     """
     if not kandidaten or betrouwbaarheid < drempel:
-        return Besluit(Resultaat.OPEN, "kenteken niet herkend")
+        return Besluit(Resultaat.INTERCOM, "kenteken niet herkend")
     gevonden = [r for r in reserveringen if _past(kandidaten, r)]
     lopend = [r for r in gevonden if r.is_geldig_op(vandaag)]
     if len(lopend) == 1:
@@ -129,7 +130,7 @@ def beslis_uitrit(
     verlopen = sorted((r for r in gevonden if r.vertrek < vandaag), key=lambda r: r.vertrek)
     if verlopen:
         return Besluit(Resultaat.OPEN, "na de vertrekdatum", verlopen[-1])
-    return Besluit(Resultaat.OPEN, "geen gast")
+    return Besluit(Resultaat.INTERCOM, "geen reservering")
 
 
 def beslis_toegang(

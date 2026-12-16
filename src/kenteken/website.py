@@ -21,7 +21,7 @@ API (JSON):
     GET  /api/beheer/toegang                (ingelogd) vaste toegang (medewerkers e.d.)
     POST /api/beheer/toegang                (ingelogd) toevoegen, of wijzigen als er een id bij zit
     POST /api/beheer/toegang/verwijder      (ingelogd) {id}
-    POST /api/camera                        alleen vanaf deze computer (kenteken.camera)
+    POST /api/camera                        alleen vanaf deze computer of CAMERA_LAPTOPS (kenteken.camera)
 """
 from __future__ import annotations
 
@@ -76,6 +76,13 @@ class DatabaseFout(Exception):
     pass
 
 
+def camera_mag_melden(adres: str) -> bool:
+    """Deze computer, of een camera-laptop uit CAMERA_LAPTOPS (bijv. de uitrit)."""
+    if adres.startswith("::ffff:"):
+        adres = adres[7:]
+    return adres in ("127.0.0.1", "::1") or adres in config.CAMERA_LAPTOPS
+
+
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -124,7 +131,7 @@ class _Handler(BaseHTTPRequestHandler):
         return kop.startswith("Bearer ") and _sessie_geldig(kop[7:].strip())
 
     def _van_deze_computer(self) -> bool:
-        return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+        return camera_mag_melden(self.client_address[0])
 
     def _database(self, functie):
         """Voert functie(conn) uit; database onbereikbaar -> 503 met nette melding."""

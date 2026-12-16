@@ -1,4 +1,4 @@
-"""Uitrit: slagboom gaat altijd open, vertrek van gasten wordt herkend."""
+"""Uitrit: alleen open met reservering, vertrek van gasten wordt herkend."""
 from datetime import date, datetime, timedelta
 
 from kenteken.beslissing import Reservering, Resultaat, beslis_uitrit
@@ -35,14 +35,18 @@ def test_na_vertrekdatum_nog_steeds_gast():
     assert b.reservering == r and b.reden == "na de vertrekdatum"
 
 
-def test_onbekende_auto_mag_eruit_maar_wordt_niet_gekoppeld():
+def test_onbekende_auto_intercom():
     b = uit("ZZ-999-Z", [res(1, "AB123C", -1, 3)])
-    assert b.resultaat is Resultaat.OPEN and b.reservering is None
+    assert b.resultaat is Resultaat.INTERCOM and b.reservering is None
 
 
-def test_twijfel_ook_open_maar_zonder_gast():
+def test_twijfel_intercom():
     b = uit("AB-123-C", [res(1, "AB123C", -1, 3)], betrouwbaarheid=0.3)
-    assert b.resultaat is Resultaat.OPEN and b.reservering is None
+    assert b.resultaat is Resultaat.INTERCOM and b.reservering is None
+
+
+def test_geen_kenteken_intercom():
+    assert uit("", []).resultaat is Resultaat.INTERCOM
 
 
 def _rij(vertrek, laatst_in=None, laatst_uit=None):
