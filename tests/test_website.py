@@ -5,7 +5,6 @@ import urllib.error
 import urllib.request
 from contextlib import contextmanager
 from datetime import date
-from http.server import ThreadingHTTPServer
 
 import pytest
 
@@ -29,10 +28,12 @@ def server(monkeypatch):
     monkeypatch.setattr(reserveringen, "beschikbaarheid", lambda conn, a, v: {"totaal": 60, "bezet": 3, "vrij": 57})
     monkeypatch.setattr(reserveringen, "alle_reserveringen", lambda conn: [{"naam": "Jan", "kenteken": "AB123C"}])
     monkeypatch.setattr(reserveringen, "passages", lambda conn, dag: [])
+    monkeypatch.setattr(reserveringen, "uitrijoverzicht", lambda conn, dag: {
+        "datum": dag.isoformat(), "vertrek": [], "uitgereden": [{"naam": "Jan"}], "te_laat": [], "op_terrein": []})
     monkeypatch.setattr(website.config, "BEHEER_GEBRUIKER", "bert")
     monkeypatch.setattr(website.config, "BEHEER_WACHTWOORD", "geheim")
 
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), website._Handler)
+    srv = website._Server(("127.0.0.1", 0), website._Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     srv.opgeslagen = opgeslagen
     srv.adres = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -126,9 +127,37 @@ def test_database_onbereikbaar_geeft_nette_melding(server, monkeypatch):
     @contextmanager
     def kapot():
         raise ConnectionError("geen database")
-        yield  # pragma: no cover
+        yield
 
     monkeypatch.setattr(website, "verbinding", kapot)
     aankomst, vertrek = _seizoen()
     status, inhoud = _json(server, f"/api/beschikbaarheid?aankomst={aankomst}&vertrek={vertrek}")
     assert status == 503 and "database" in inhoud["fout"].lower()
+
+
+def test_uitrijden_alleen_na_inloggen(server):
+    assert _json(server, "/api/beheer/uitrijden")[0] == 401
+    token = _json(server, "/api/login", data={"gebruiker": "bert", "wachtwoord": "geheim"})[1]["token"]
+    status, inhoud = _json(server, "/api/beheer/uitrijden?datum=2026-07-12", token=token)
+    assert status == 200 and inhoud["datum"] == "2026-07-12" and inhoud["uitgereden"][0]["naam"] == "Jan"
+
+
+def test_uitrit_camera_apart_zichtbaar(server):
+    website.camera_status.__init__()
+    _json(server, "/api/camera", data={"soort": "hartslag", "bron": "camera 1", "richting": "uit"})
+    _json(server, "/api/camera", data={"soort": "besluit", "resultaat": "OPEN", "richting": "uit",
+                                        "kenteken": "AB123C", "naam": "Jan"})
+    token = _json(server, "/api/login", data={"gebruiker": "bert", "wachtwoord": "geheim"})[1]["token"]
+    camera = _json(server, "/api/beheer/slagboom", token=token)[1]["camera"]
+    assert camera["cameras"]["uit"]["aan"] is True and camera["cameras"]["in"]["aan"] is False
+    assert camera["meldingen"][0]["richting"] == "uit"
+
+
+def test_alleen_bekende_camera_laptops_mogen_melden(monkeypatch):
+    from kenteken import config
+    monkeypatch.setattr(config, "CAMERA_LAPTOPS", ["192.168.1.23"])
+    assert website.camera_mag_melden("127.0.0.1")
+    assert website.camera_mag_melden("::ffff:127.0.0.1")
+    assert website.camera_mag_melden("192.168.1.23")
+    assert website.camera_mag_melden("::ffff:192.168.1.23")
+    assert not website.camera_mag_melden("192.168.1.99")

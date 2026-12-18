@@ -21,33 +21,42 @@ from datetime import datetime
 
 from kenteken import config
 
-HARTSLAG_S = 5           # camera stuurt elke 5 s een hartslag
-CAMERA_AAN_BINNEN_S = 15  # geen hartslag in 15 s -> camera staat uit
-BEWAAR_S = 3 * 3600      # meldingen 3 uur in het geheugen houden
+HARTSLAG_S = 5
+CAMERA_AAN_BINNEN_S = 15
+BEWAAR_S = 3 * 3600
 MAX_MELDINGEN = 100
 
 
-# --- Websiteserver: bijhouden ---------------------------------------------------
+RICHTINGEN = ("in", "uit")
+
+
+def _richting(bericht: dict) -> str:
+    return "uit" if bericht.get("richting") == "uit" else "in"
+
 
 class CameraStatus:
+    """Houdt per camera (ingang 'in', uitrit 'uit') bij of hij aanstaat."""
+
     def __init__(self) -> None:
         self._slot = threading.Lock()
-        self._laatste_hartslag: float | None = None
-        self._bron: str | None = None
+        self._hartslag: dict[str, float | None] = {r: None for r in RICHTINGEN}
+        self._bron: dict[str, str | None] = {r: None for r in RICHTINGEN}
         self._meldingen: deque[dict] = deque(maxlen=MAX_MELDINGEN)
 
     def verwerk(self, bericht: dict, nu: float | None = None) -> None:
         nu = time.time() if nu is None else nu
         soort = bericht.get("soort")
+        richting = _richting(bericht)
         with self._slot:
             if soort == "uit":
-                self._laatste_hartslag = None
+                self._hartslag[richting] = None
                 return
-            self._laatste_hartslag = nu
-            self._bron = str(bericht.get("bron") or "")[:100] or self._bron
+            self._hartslag[richting] = nu
+            self._bron[richting] = str(bericht.get("bron") or "")[:100] or self._bron[richting]
             if soort == "besluit":
                 self._meldingen.appendleft({
                     "tijd": datetime.fromtimestamp(nu).isoformat(timespec="seconds"),
+                    "richting": richting,
                     "resultaat": "OPEN" if bericht.get("resultaat") == "OPEN" else "INTERCOM",
                     "kenteken": str(bericht.get("kenteken") or "")[:15],
                     "land": str(bericht.get("land") or "")[:3],
@@ -61,17 +70,22 @@ class CameraStatus:
         with self._slot:
             while self._meldingen and nu - self._meldingen[-1]["_ts"] > BEWAAR_S:
                 self._meldingen.pop()
-            aan = self._laatste_hartslag is not None and nu - self._laatste_hartslag <= CAMERA_AAN_BINNEN_S
+            cameras = {}
+            for r in RICHTINGEN:
+                laatst = self._hartslag[r]
+                cameras[r] = {
+                    "aan": laatst is not None and nu - laatst <= CAMERA_AAN_BINNEN_S,
+                    "bron": self._bron[r],
+                    "laatst_gezien": datetime.fromtimestamp(laatst).isoformat(timespec="seconds") if laatst else None,
+                }
             return {
-                "aan": aan,
-                "bron": self._bron,
-                "laatst_gezien": (datetime.fromtimestamp(self._laatste_hartslag).isoformat(timespec="seconds")
-                                  if self._laatste_hartslag else None),
+                "aan": cameras["in"]["aan"],
+                "bron": cameras["in"]["bron"],
+                "laatst_gezien": cameras["in"]["laatst_gezien"],
+                "cameras": cameras,
                 "meldingen": [{k: v for k, v in m.items() if not k.startswith("_")} for m in self._meldingen],
             }
 
-
-# --- Camera: versturen ----------------------------------------------------------
 
 def _verstuur(bericht: dict) -> None:
     try:
@@ -82,7 +96,7 @@ def _verstuur(bericht: dict) -> None:
         )
         urllib.request.urlopen(verzoek, timeout=1).close()
     except Exception:
-        pass  # website draait niet: geen probleem voor de slagboom
+        pass
 
 
 def meld(bericht: dict, wacht: bool = False) -> None:
@@ -98,12 +112,13 @@ def meld(bericht: dict, wacht: bool = False) -> None:
 class Hartslag:
     """Roep tik() aan in de cameralus; stuurt hooguit elke HARTSLAG_S een hartslag."""
 
-    def __init__(self, bron: str) -> None:
+    def __init__(self, bron: str, richting: str = "in") -> None:
         self.bron = bron
+        self.richting = richting
         self._vorige = 0.0
 
     def tik(self) -> None:
         nu = time.monotonic()
         if nu - self._vorige >= HARTSLAG_S:
             self._vorige = nu
-            meld({"soort": "hartslag", "bron": self.bron})
+            meld({"soort": "hartslag", "bron": self.bron, "richting": self.richting})

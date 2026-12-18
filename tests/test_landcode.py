@@ -1,4 +1,4 @@
-from kenteken.landcode import is_geldig_voor_invoer, kandidaten, normaliseer, past_bij_land
+from kenteken.landcode import Kandidaat, is_geldig_voor_invoer, kandidaten, normaliseer, past_bij_land
 
 
 def test_normaliseer():
@@ -14,7 +14,7 @@ def test_formaten_per_land():
     assert past_bij_land("B-XY 987", "D")
     assert past_bij_land("XX-999-X", "NL")
     assert not past_bij_land("AB-123-CD", "D")
-    assert not past_bij_land("ABCDE12345", "D")  # te lang voor Duitsland
+    assert not past_bij_land("ABCDE12345", "D")
 
 
 def test_kandidaten_frans_zonder_strook():
@@ -23,7 +23,6 @@ def test_kandidaten_frans_zonder_strook():
 
 
 def test_kandidaten_corrigeert_ocr_verwisseling():
-    # OCR leest I in plaats van 1
     k = kandidaten("AB-I23-CD", band_code="F")
     assert k[0].kenteken == "AB123CD" and k[0].landcode == "F" and k[0].aanpassingen == 1
 
@@ -76,10 +75,20 @@ def test_wenskenteken_zonder_strook_land_onbekend():
 
 
 def test_verkeerd_gelezen_strook_valt_terug_op_alle_landen():
-    # Duitse strook als 'B' gelezen
     assert ("KLEB5H", "D") in _paren(kandidaten("KLEB5H", band_code="B"))
 
 
 def test_kleine_letters_zijn_ruis():
-    # rond keurmerk gelezen als 'o'
     assert _paren(kandidaten("LERoF7"))[0] == ("LERF7", "D")
+
+
+def test_zwart_wit_beeld_landcode_als_deel_van_kenteken():
+    """IR-camera: geen blauwe strook te zien, dus 'NL' wordt mee gelezen."""
+    k = kandidaten("NL65-XVJ-F")
+    assert k[0].kenteken == "65XVJF" and k[0].landcode == "NL"
+    assert kandidaten("B1ABC123")[0] == Kandidaat("1ABC123", "B", 0)
+
+
+def test_gewoon_kenteken_niet_ingekort():
+    assert kandidaten("BX-123-B")[0].kenteken == "BX123B"
+    assert kandidaten("65-XVJ-F", "NL")[0].kenteken == "65XVJF"

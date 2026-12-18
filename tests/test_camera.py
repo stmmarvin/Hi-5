@@ -109,7 +109,7 @@ def herkenner(monkeypatch):
     h = camera.Herkenner(lambda f: None, "camera 0", 3, None, False)
     h.besluiten = []
 
-    def beslis(lezing, dag, loggen):
+    def beslis(lezing, dag, loggen, uitrit=False):
         h.besluiten.append(lezing.ocr_tekst)
         return Besluit(Resultaat.OPEN, "ok")
 
@@ -224,3 +224,64 @@ def test_docker_gateway():
     kop = "Iface\tDestination\tGateway\tFlags\n"
     assert gateway(kop + "eth0\t00000000\t010012AC\t0003\n") == "172.18.0.1"
     assert gateway(kop + "eth0\t000012AC\t00000000\t0001\n") is None
+
+
+def test_uitrit_dicht_als_niet_herkend(monkeypatch):
+    meldingen = []
+    monkeypatch.setattr(camera.live, "meld", lambda bericht, **k: meldingen.append(bericht))
+    h = camera.Herkenner(lambda f: None, "camera 1", 3, None, False, uitrit=True)
+    h._intercom("kenteken niet herkend")
+    assert meldingen[-1]["resultaat"] == "INTERCOM" and meldingen[-1]["richting"] == "uit"
+    assert h.resultaat[0].startswith("INTERCOM")
+    assert h.slagboom._open_tot is None
+
+
+def test_ir_bron_herkend():
+    assert videobron.is_ir("ir") and videobron.is_ir(" IR ")
+    assert not videobron.is_ir("0") and not videobron.is_ir("rtsp://x/ir")
+
+
+class _NepBron:
+    def __init__(self, helderheid):
+        self.helderheid, self.n, self.gesloten = helderheid, 0, False
+
+    def nieuwste(self):
+        self.n += 1
+        return self.n, np.full((64, 64, 3), self.helderheid, np.uint8), time.monotonic()
+
+    def vers(self):
+        return True
+
+    def sluit(self):
+        self.gesloten = True
+
+
+def test_infrarood_vanzelf_aan_in_donker_en_uit_bij_licht():
+    kleur, ir = _NepBron(120), _NepBron(200)
+    auto = videobron.AutoIr(kleur, ir, aan_onder=50, uit_boven=70, wacht_s=0)
+    assert auto.nieuwste()[1].mean() == 120 and not videobron.is_ir_bron(auto)
+    kleur.helderheid = 20                      # wordt donker
+    auto.nieuwste()
+    assert videobron.is_ir_bron(auto) and auto.nieuwste()[1].mean() == 200
+    kleur.helderheid = 60                      # schemer: tussen de grenzen, blijft IR
+    auto.nieuwste()
+    assert videobron.is_ir_bron(auto)
+    kleur.helderheid = 90                      # weer licht
+    auto.nieuwste()
+    assert not videobron.is_ir_bron(auto)
+    auto.sluit()
+    assert kleur.gesloten and ir.gesloten
+
+
+def test_infrarood_pas_na_een_paar_seconden():
+    kleur = _NepBron(20)
+    auto = videobron.AutoIr(kleur, _NepBron(200), aan_onder=50, uit_boven=70, wacht_s=60)
+    auto.nieuwste()
+    assert not videobron.is_ir_bron(auto)      # even een schaduw: nog niet omschakelen
+
+
+def test_nummers_lopen_door_bij_wisselen():
+    kleur, ir = _NepBron(20), _NepBron(200)
+    auto = videobron.AutoIr(kleur, ir, aan_onder=50, uit_boven=70, wacht_s=0)
+    nummers = [auto.nieuwste()[0] for _ in range(4)]
+    assert nummers == sorted(set(nummers))

@@ -17,7 +17,6 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from kenteken.landcode import is_geldig_voor_invoer, normaliseer
 
-# --- Gegevens van de camping (gelijk houden met website/js/app.js) -------------
 
 @dataclass(frozen=True)
 class Verblijftype:
@@ -35,19 +34,15 @@ VERBLIJFTYPES = {
         Verblijftype("safari", "Safaritent", 8, Decimal("79"), 5),
     )
 }
-# De database weet niet welk type plek een gast heeft: we tellen alle plekken samen.
-TOTAAL_PLEKKEN = sum(v.aantal for v in VERBLIJFTYPES.values())  # 60
+TOTAAL_PLEKKEN = sum(v.aantal for v in VERBLIJFTYPES.values())
 PRIJS_PER_PERSOON = Decimal("4.50")
 TOERISTENBELASTING = Decimal("1.25")
 MAX_NACHTEN = 28
 MAX_PERSONEN = 6
-# False = het hele jaar boeken (nu, om te testen). True = alleen in het seizoen.
-# Gelijk houden met ALLEEN_IN_SEIZOEN in website/js/app.js.
 ALLEEN_IN_SEIZOEN = False
-SEIZOEN_MAANDEN = range(4, 11)  # 1 april t/m 31 oktober
+SEIZOEN_MAANDEN = range(4, 11)
 SEIZOEN_TEKST = "1 april t/m 31 oktober"
 
-# Landen die je op de website kunt kiezen bij het kenteken.
 LANDCODES = ["NL", "B", "D", "F", "L", "A", "CH", "DK", "GB", "PL", "CZ", "E", "I"]
 
 
@@ -66,8 +61,6 @@ class Vol(ValueError):
 def boekingsnummer(bezoeker_id: int) -> str:
     return f"GW-{bezoeker_id:05d}"
 
-
-# --- Controles en prijs ---------------------------------------------------------
 
 def in_seizoen(d: date) -> bool:
     return not ALLEEN_IN_SEIZOEN or d.month in SEIZOEN_MAANDEN
@@ -122,7 +115,7 @@ class NieuweReservering:
     naam: str
     email: str
     telefoon: str
-    kenteken: str  # genormaliseerd: 'AB123C'
+    kenteken: str
     landcode: str
     opmerking: str
 
@@ -217,10 +210,20 @@ def telefoon_uit_db(waarde: int | None) -> str:
     return "0" + tekst if len(tekst) == 9 else tekst
 
 
-# --- Database -------------------------------------------------------------------
-
 _KENTEKEN_NORM = "REGEXP_REPLACE(UPPER(b.kenteken), '[^A-Z0-9]', '')"
 _CAMERAREG_NORM = "REGEXP_REPLACE(UPPER(c.kenteken), '[^A-Z0-9]', '')"
+
+
+def _laatste(gebeurtenis: str, tot: str = "v.vertrekdatum + INTERVAL 1 DAY") -> str:
+    return (
+        "(SELECT MAX(x.tijdstip) FROM camerareg x "
+        f"WHERE x.gebeurtenis = '{gebeurtenis}' AND x.kenteken IS NOT NULL "
+        f"AND REGEXP_REPLACE(UPPER(x.kenteken), '[^A-Z0-9]', '') = {_KENTEKEN_NORM} "
+        f"AND x.tijdstip >= v.aankomstdatum AND x.tijdstip < {tot})"
+    )
+
+
+_LAATST_UIT = _laatste("B")
 
 
 def bezette_plekken(conn, aankomst: date, vertrek: date) -> int:
@@ -254,7 +257,6 @@ def voeg_toe(conn, r: NieuweReservering) -> dict:
             if bezette_plekken(conn, r.aankomst, r.vertrek) >= TOTAAL_PLEKKEN:
                 raise Vol("Er is geen plek meer vrij in de gekozen periode.")
 
-            # Precies 1 verblijf per kenteken tegelijk, anders weet de camera niet wie het is.
             cur.execute(
                 "SELECT 1 FROM bezoekers b JOIN verblijven v ON v.bezoeker_id = b.bezoeker_id "
                 f"WHERE {_KENTEKEN_NORM} = %s AND v.aankomstdatum <= %s AND v.vertrekdatum >= %s",
@@ -263,7 +265,6 @@ def voeg_toe(conn, r: NieuweReservering) -> dict:
             if cur.fetchone():
                 raise Vol("Voor dit kenteken is er al een reservering in (een deel van) deze periode.")
 
-            # De id-kolommen hebben geen AUTO_INCREMENT: volgend nummer zelf bepalen.
             cur.execute("SELECT COALESCE(MAX(bezoeker_id), 0) + 1 AS id FROM bezoekers FOR UPDATE")
             bezoeker_id = cur.fetchone()["id"]
             cur.execute("SELECT COALESCE(MAX(verblijven_id), 0) + 1 AS id FROM verblijven FOR UPDATE")
@@ -279,7 +280,7 @@ def voeg_toe(conn, r: NieuweReservering) -> dict:
                 "VALUES (%s, %s, %s, %s)",
                 (verblijf_id, bezoeker_id, r.aankomst, r.vertrek),
             )
-            conn.commit()  # vóór het vrijgeven van het slot
+            conn.commit()
         finally:
             cur.execute("SELECT RELEASE_LOCK('groeneweide_reserveren')")
 
@@ -302,7 +303,8 @@ def alle_reserveringen(conn) -> list[dict]:
             "SELECT b.bezoeker_id, b.naam, b.kenteken, b.email_bezoeker AS email, b.telefoon_nummer, "
             "v.aankomstdatum AS aankomst, v.vertrekdatum AS vertrek, "
             "MIN(c.tijdstip) AS eerste_aankomst, MAX(c.tijdstip) AS laatste_passage, "
-            "COUNT(c.camerareg_id) AS passages "
+            "COUNT(c.camerareg_id) AS passages, "
+            f"{_LAATST_UIT} AS laatst_uit "
             "FROM bezoekers b JOIN verblijven v ON v.bezoeker_id = b.bezoeker_id "
             "LEFT JOIN camerareg c ON c.gebeurtenis = 'A' AND c.kenteken IS NOT NULL "
             f"  AND {_CAMERAREG_NORM} = {_KENTEKEN_NORM} "
@@ -348,3 +350,79 @@ def _naar_json(rij: dict) -> dict:
             w = float(w)
         uit[k] = w
     return uit
+
+
+def _uitrij_status(r: dict, dag: date) -> tuple[str, str]:
+    """(code, tekst) voor één verblijf, gezien vanaf het einde van `dag`."""
+    binnen, uit = r["laatst_in"], r["laatst_uit"]
+    if binnen is None and uit is None:
+        return "niet_gekomen", "Niet binnengekomen"
+    if binnen is not None and (uit is None or binnen > uit):
+        return "op_terrein", "Nog op het terrein"
+    if uit.date() == dag:
+        return ("vertrokken", "Vertrokken") if r["vertrek"] == dag else ("even_weg", "Even weg")
+    return "weg", "Al eerder weg"
+
+
+def uitrijoverzicht(conn, dag: date) -> dict:
+    """Wie rijdt er uit? Voor het beheer, op basis van camerareg A (in) en B (uit).
+
+    vertrek:    verblijven met vertrekdatum `dag`, met hun status.
+    uitgereden: alle uitritten ('B') op `dag`, nieuwste eerst.
+    te_laat:    vertrekdatum is voorbij, maar de auto is nog niet uitgereden.
+    op_terrein: gasten van wie de auto binnen is (ook wie te laat is).
+    """
+    tot = "LEAST(v.vertrekdatum, %s) + INTERVAL 1 DAY"
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT b.bezoeker_id, b.naam, b.kenteken, v.aankomstdatum AS aankomst, v.vertrekdatum AS vertrek, "
+            f"{_laatste('A', tot)} AS laatst_in, {_laatste('B', tot)} AS laatst_uit "
+            "FROM bezoekers b JOIN verblijven v ON v.bezoeker_id = b.bezoeker_id "
+            "WHERE b.kenteken IS NOT NULL AND v.aankomstdatum <= %s AND v.vertrekdatum >= %s - INTERVAL 2 DAY "
+            "ORDER BY b.naam",
+            (dag, dag, dag, dag),
+        )
+        verblijven = cur.fetchall()
+        cur.execute(
+            "SELECT c.camerareg_id, c.tijdstip, c.kenteken, b.naam, b.bezoeker_id, "
+            "v.aankomstdatum AS aankomst, v.vertrekdatum AS vertrek "
+            "FROM camerareg c "
+            "LEFT JOIN (bezoekers b JOIN verblijven v ON v.bezoeker_id = b.bezoeker_id) "
+            f"  ON {_KENTEKEN_NORM} = {_CAMERAREG_NORM} "
+            "  AND DATE(c.tijdstip) BETWEEN v.aankomstdatum AND v.vertrekdatum + INTERVAL 2 DAY "
+            "WHERE c.gebeurtenis = 'B' AND c.tijdstip >= %s AND c.tijdstip < %s + INTERVAL 1 DAY "
+            "ORDER BY c.tijdstip DESC, c.camerareg_id DESC",
+            (dag, dag),
+        )
+        uitritten = cur.fetchall()
+
+    def regel(r: dict) -> dict:
+        code, tekst = _uitrij_status(r, dag)
+        uit = _naar_json(r)
+        uit.update(nummer=boekingsnummer(r["bezoeker_id"]), status=code, status_tekst=tekst)
+        return uit
+
+    vertrek, te_laat, op_terrein = [], [], []
+    for r in verblijven:
+        rij = regel(r)
+        if r["vertrek"] == dag:
+            vertrek.append(rij)
+        if r["vertrek"] < dag and rij["status"] == "op_terrein":
+            te_laat.append(rij)
+        if r["aankomst"] <= dag and rij["status"] == "op_terrein":
+            op_terrein.append(rij)
+
+    uitgereden = []
+    for u in uitritten:
+        rij = _naar_json(u)
+        if u["bezoeker_id"] is None:
+            rij.update(soort="onbekend", nummer="")
+        else:
+            rij["nummer"] = boekingsnummer(u["bezoeker_id"])
+            vertrekdag = u["vertrek"]
+            rij["soort"] = ("vertrekdag" if vertrekdag == dag
+                            else "te_laat" if vertrekdag < dag else "even_weg")
+        uitgereden.append(rij)
+
+    return {"datum": dag.isoformat(), "vertrek": vertrek, "uitgereden": uitgereden,
+            "te_laat": te_laat, "op_terrein": op_terrein}

@@ -6,8 +6,10 @@
   <title>Beschikbaarheid · Boerencamping De Groene Weide</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..600&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bitter:ital,wght@0,300..700;1,300..700&family=DM+Mono:wght@400;500&family=Nunito+Sans:ital,opsz,wght@0,6..12,400..800;1,6..12,400..800&display=swap" rel="stylesheet">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
+  <script>try{document.documentElement.dataset.thema=localStorage.getItem("groeneweide_thema")||(matchMedia("(prefers-color-scheme: dark)").matches?"donker":"licht")}catch(e){}</script>
 </head>
 <body>
 <main>
@@ -16,7 +18,7 @@
       <div>
         <span class="mono">Beschikbaarheid</span>
         <h1>Wat is er <em>vrij?</em></h1>
-        <p>Kies je data (open van 1 april t/m 31 oktober). Elk tentje staat voor één plek: groen is vrij, grijs is bezet.</p>
+        <p>Kies je data, we zijn het hele jaar open. Elk tentje staat voor één plek: groen is vrij, grijs is bezet.</p>
       </div>
       <div class="kop-boog"><img id="kop-img" alt=""></div>
     </div>
@@ -91,7 +93,6 @@
       resultaatEl.innerHTML = `<div class="melding melding-fout">${escapeHtml(fout.message)}</div>`;
       return;
     }
-    // Ondertussen andere data gekozen? Dan dit antwoord niet meer tonen.
     if (aankomst !== aankomstEl.value || vertrek !== vertrekEl.value) return;
     const lijst = b.types;
     const totaalVrij = b.vrij;
